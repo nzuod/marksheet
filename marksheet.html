@@ -145,6 +145,12 @@ input:focus, select:focus, textarea:focus, button:focus-visible{ outline:2px sol
 
 .exam-timer-bar{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin:12px 0; padding:10px 14px; background:var(--surface); border-radius:var(--radius-m); }
 .exam-timer-bar .timer-clock{ margin:0; font-size:1.35rem; }
+.timer-group{ display:flex; align-items:center; gap:14px; min-width:0; }
+.timer-cell{ display:flex; flex-direction:column; align-items:center; line-height:1.15; }
+.timer-cell .timer-label{ font-size:0.62rem; color:var(--ink-soft); letter-spacing:.08em; }
+.exam-timer-bar .timer-group .timer-clock{ font-size:1.2rem; }
+.timer-clock.low{ color:var(--red); }
+.exam-timer-bar .btn{ white-space:nowrap; flex-shrink:0; }
 /* 解答画面：戻るボタンとタイマーをひとまとめにして、スクロールしても画面上部に固定する */
 .answer-head{ position:sticky; top:env(safe-area-inset-top,0px); z-index:6; background:var(--paper); padding-bottom:8px; border-bottom:1px solid var(--line); margin-bottom:10px; }
 .answer-head .topbar{ position:static; margin-bottom:0; border-bottom:none; padding-bottom:8px; }
@@ -924,7 +930,7 @@ const auth = getAuth(fbApp);
   }
 
   function makeBlankExam(){
-    return { id:uid('exam'), name:'', subject:'', problemUrl:'', explanationUrl:'', year:gakunendoYear(new Date()), status:'draft', sections:[], groups:[], conditionalGroups:[], tags:[] };
+    return { id:uid('exam'), name:'', subject:'', problemUrl:'', explanationUrl:'', year:gakunendoYear(new Date()), status:'draft', timeLimitMin:null, sections:[], groups:[], conditionalGroups:[], tags:[] };
   }
 
   // ---- 解答タイマー（模試を開くと自動スタートし、大問ごとにラップを記録する） ----
@@ -936,13 +942,51 @@ const auth = getAuth(fbApp);
     if(!t) return 0;
     return (t.accumulatedMs||0) + (t.running && t.startedAt ? (Date.now()-t.startedAt) : 0);
   }
+  // 試験時間（ミリ秒）。未設定・0 のときは 0（＝カウントダウンなし）
+  function examTimeLimitMsOf(exam){
+    var m = exam ? Number(exam.timeLimitMin) : 0;
+    return (m>0) ? Math.round(m*60000) : 0;
+  }
+  function currentExamTimeLimitMs(){
+    var exam = getExams().filter(function(e){ return e.id===state.currentExamId; })[0];
+    return examTimeLimitMsOf(exam);
+  }
   var examTimerInterval = null;
+  var autoSubmitting = false;
+  function updateExamTimerDisplay(){
+    var el = document.getElementById('examTimerClock');
+    if(!el) return false;
+    var elapsed = examTimerElapsedMs();
+    el.textContent = formatDuration(elapsed);
+    var lim = currentExamTimeLimitMs();
+    var rem = document.getElementById('examTimerRemain');
+    if(rem && lim){
+      var left = Math.max(0, lim - elapsed);
+      // 表示は切り上げ（残り0.4秒でも「00:00:01」。00:00:00 になった瞬間に採点される）
+      rem.textContent = formatDuration(Math.ceil(left/1000)*1000);
+      rem.classList.toggle('low', left <= 5*60000);
+    }
+    return true;
+  }
+  // 試験時間が過ぎていたら自動で採点する。採点したときは true
+  function checkExamTimeUp(){
+    if(autoSubmitting) return false;
+    if(!state.examTimer || state.screen!=='examAnswer' || !state.currentAnswers) return false;
+    var lim = currentExamTimeLimitMs();
+    if(!lim || examTimerElapsedMs() < lim) return false;
+    autoSubmitting = true;
+    try{
+      state.modal = null; // 「採点しますか？」の確認が開いていても閉じる
+      doSubmitAnswer(true);
+      showToast('試験時間が終了したため、自動で採点しました', 4000);
+    } finally { autoSubmitting = false; }
+    return true;
+  }
   function ensureExamTimerTick(){
     if(examTimerInterval) return;
     examTimerInterval = setInterval(function(){
-      var el = document.getElementById('examTimerClock');
-      if(!el){ clearInterval(examTimerInterval); examTimerInterval=null; return; }
-      el.textContent = formatDuration(examTimerElapsedMs());
+      if(!updateExamTimerDisplay()){ clearInterval(examTimerInterval); examTimerInterval=null; return; }
+      checkExamTimeUp();
     }, 1000);
   }
   function stopExamTimerTick(){
@@ -1044,6 +1088,7 @@ const auth = getAuth(fbApp);
     if(clone.problemUrl==null) clone.problemUrl = '';
     if(clone.explanationUrl==null) clone.explanationUrl = '';
     clone.tagsText = (clone.tags||[]).join('、');
+    if(clone.timeLimitMin==null) clone.timeLimitMin = '';
     clone.wholeBulkText = '';
     return clone;
   }
@@ -1127,11 +1172,11 @@ const auth = getAuth(fbApp);
   function setState(patch){ Object.assign(state, patch); render(); }
 
   var toastTimer = null;
-  function showToast(msg){
+  function showToast(msg, ms){
     state.toast = msg;
     render();
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function(){ state.toast=null; render(); }, 1800);
+    toastTimer = setTimeout(function(){ state.toast=null; render(); }, ms||1800);
   }
   function openConfirm(opts){
     setState({ modal: { message:opts.message, warn:opts.warn||null, confirmLabel:opts.confirmLabel||'実行する', danger:!!opts.danger, onConfirm:opts.onConfirm } });
@@ -1611,6 +1656,7 @@ const auth = getAuth(fbApp);
     if(!exam) return '<p class="empty">模試が見つかりません。</p>';
     var answers = state.currentAnswers;
     var timer = state.examTimer || makeBlankExamTimer();
+    var limitMs = examTimeLimitMsOf(exam);
     var lapsById = {};
     (timer.laps||[]).forEach(function(l){ lapsById[l.sectionId] = l; });
     var globalNo = 0;
@@ -1639,7 +1685,10 @@ const auth = getAuth(fbApp);
     return ''
       + '<div class="answer-head">'
       + '<div class="topbar"><button class="btn-link" data-action="leaveAnswerScreen">← 一覧に戻る</button><h1>'+esc(exam.name)+'</h1><div></div></div>'
-      + '<div class="exam-timer-bar"><span id="examTimerClock" class="timer-clock">'+formatDuration(examTimerElapsedMs())+'</span>'
+      + '<div class="exam-timer-bar"><div class="timer-group">'
+      + '<div class="timer-cell"><span class="timer-label">経過</span><span id="examTimerClock" class="timer-clock">'+formatDuration(examTimerElapsedMs())+'</span></div>'
+      + (limitMs ? '<div class="timer-cell"><span class="timer-label">残り</span><span id="examTimerRemain" class="timer-clock'+((limitMs-examTimerElapsedMs())<=5*60000?' low':'')+'">'+formatDuration(Math.ceil(Math.max(0,limitMs-examTimerElapsedMs())/1000)*1000)+'</span></div>' : '')
+      + '</div>'
       + '<button class="btn btn-secondary" data-action="toggleExamTimer">'+(timer.running?'一時停止':'再開')+'</button></div>'
       + '</div>'
       + '<div class="exam-sub">'+esc(exam.subject)+' ・ '+esc(exam.year||'')+'</div>'
@@ -1712,6 +1761,7 @@ const auth = getAuth(fbApp);
       + '<div class="topbar"><button class="btn-link" data-action="backFromResult">← 戻る</button><h1>結果</h1><div></div></div>'
       + '<div class="score-hero"><div class="score-num">'+sub.total+'<span class="score-max">/ '+sub.max+'点</span></div><div class="score-rate">正答率 '+rate+'%</div>'
       + (sub.elapsedMs!=null ? '<div class="score-rate">所要時間 '+formatDuration(sub.elapsedMs)+'</div>' : '')
+      + (sub.autoSubmitted ? '<div class="score-rate">試験時間が終了したため自動で採点されました</div>' : '')
       + '</div>'
       + (exam && exam.explanationUrl ? '<a class="explanation-link" href="'+esc(exam.explanationUrl)+'" target="_blank" rel="noopener noreferrer">解説</a>' : '')
       + '<h2>大問別結果</h2><div class="result-table">'+sectionRows+'</div>'
@@ -1879,6 +1929,8 @@ const auth = getAuth(fbApp);
       + '<div class="topbar"><button class="btn-link" data-action="cancelEdit">← 戻る</button><h1>模試の編集</h1><button class="btn btn-primary" data-action="saveExam">保存</button></div>'
       + '<label>模試名<input data-field="editingExam.name" value="'+esc(exam.name)+'" placeholder="例: 第1回 全統マーク模試・国語"></label>'
       + renderSubjectField(exam)
+      + '<label>試験時間（分・任意）<input type="number" min="1" step="1" inputmode="numeric" data-field="editingExam.timeLimitMin" value="'+(exam.timeLimitMin==null ? '' : esc(exam.timeLimitMin))+'" placeholder="例: 80"></label>'
+      + '<p class="hint">入力すると、解答画面に「経過」と並んで「残り」が表示され、時間になると自動で採点されます（一時停止中はどちらも止まります）。空欄ならカウントアップのみです。</p>'
       + '<label>タグ（成績推移で絞り込みに使います）<input type="text" data-field="editingExam.tagsText" value="'+esc(exam.tagsText||'')+'" placeholder="例: 第2回, 国語, リスニング"></label>'
       + '<p class="hint">タグはカンマまたは読点で区切ります。生徒が提出した結果にもこのタグが引き継がれます。</p>'
       + '<p class="hint">学年度: '+esc(gakunendoLabel(exam.year))+'（作成日から自動判定・変更不可。管理画面の「データ管理」タブで学年度ごとまとめて削除できます）</p>'
@@ -2057,6 +2109,16 @@ const auth = getAuth(fbApp);
   }
 
   // ---- main render ----
+  // 画面（解答／結果／編集など）が切り替わったときだけ、先頭までスクロールを戻す。
+  // 解答の選択など同じ画面内の再描画では動かさない。
+  var lastNavKey = null;
+  function currentNavKey(){
+    var sc = state.screen, id = '';
+    if(sc==='examAnswer') id = state.currentExamId;
+    else if(sc==='examResult') id = state.currentSubmission && state.currentSubmission.id;
+    else if(sc==='examEdit') id = state.editingExam && state.editingExam.id;
+    return sc+'|'+(id||'');
+  }
   function render(){
     var app = document.getElementById('app');
     var html;
@@ -2076,6 +2138,13 @@ const auth = getAuth(fbApp);
     if(state.toast) html += '<div class="toast">'+esc(state.toast)+'</div>';
     app.innerHTML = html;
 
+    var navKey = currentNavKey();
+    if(navKey!==lastNavKey){
+      lastNavKey = navKey;
+      window.scrollTo(0,0);
+      document.documentElement.scrollTop = 0; document.body.scrollTop = 0;
+    }
+
     var onAnswerScreen = !!(state.user && state.user.type==='student' && state.screen==='examAnswer');
     if(onAnswerScreen && state.examTimer && state.examTimer.running) ensureExamTimerTick(); else stopExamTimerTick();
 
@@ -2084,10 +2153,12 @@ const auth = getAuth(fbApp);
   }
 
   // ---- actions ----
-  function doSubmitAnswer(){
+  function doSubmitAnswer(auto){
     var exam = getExams().filter(function(e){ return e.id===state.currentExamId; })[0];
     var result = gradeExam(exam, state.currentAnswers);
     var elapsedMs = examTimerElapsedMs();
+    var limMs = examTimeLimitMsOf(exam);
+    if(limMs && elapsedMs>limMs) elapsedMs = limMs; // 画面が止まっていた分は試験時間を超えて記録しない
     var laps = (state.examTimer && state.examTimer.laps) ? state.examTimer.laps.slice() : [];
     var sub = {
       id: uid('sub'), examId: exam.id, examName: exam.name, subject: (exam.subject||'').trim(), examTags: (exam.tags||[]).slice(), studentKey: state.user.key,
@@ -2096,6 +2167,7 @@ const auth = getAuth(fbApp);
       answers: Object.assign({}, state.currentAnswers),
       elapsedMs: elapsedMs, laps: laps
     };
+    if(auto===true) sub.autoSubmitted = true;
     var subs = getSubs(); subs.push(sub); saveSubs(subs);
     var drafts = getDrafts(); delete drafts[state.user.key+'__'+exam.id]; saveDrafts(drafts);
     stopExamTimerTick();
@@ -2159,10 +2231,9 @@ const auth = getAuth(fbApp);
       return { errors:['JSONの一番外側がオブジェクト { } になっていません'], warnings:[], notes:[] };
     }
     function clean(list){ return list.map(function(t){ return String(t).trim(); }).filter(function(t){ return t!==''; }); }
+    // 模試名・タグはJSONから設定しない（手入力のまま）。JSONに含まれていても無視する
     var exam = {
-      name: String(raw.name==null?'':raw.name).trim(),
       subject: String(raw.subject==null?'':raw.subject).trim(),
-      tags: Array.isArray(raw.tags) ? clean(raw.tags) : (typeof raw.tags==='string' ? clean(raw.tags.split(/[,、，]/)) : []),
       sections: [], groups: [], conditionalGroups: []
     };
     var notes = Array.isArray(raw.notes) ? clean(raw.notes) : (typeof raw.notes==='string' ? clean([raw.notes]) : []);
@@ -2345,9 +2416,9 @@ const auth = getAuth(fbApp);
     var curTags = (cur.tagsText||'').split(/[,、]/).map(function(t){ return t.trim(); }).filter(function(t){ return t!==''; });
     var base = {
       id: cur.id,
-      name: parsed.exam.name || (cur.name||'').trim(),
+      name: (cur.name||'').trim(),
       subject: (SUBJECTS.indexOf(parsed.exam.subject)!==-1 ? parsed.exam.subject : (cur.subject||'').trim()),
-      tags: parsed.exam.tags.length ? parsed.exam.tags : curTags,
+      tags: curTags,
       problemUrl: cur.problemUrl||'', explanationUrl: cur.explanationUrl||'',
       year: cur.year, status: cur.status||'draft',
       sections: parsed.exam.sections, groups: parsed.exam.groups, conditionalGroups: parsed.exam.conditionalGroups
@@ -2371,9 +2442,7 @@ const auth = getAuth(fbApp);
       '',
       '【全体の形】',
       '{',
-      '  "name": "模試名（読み取れなければ空文字）",',
       '  "subject": "'+subj+' のいずれか（判断できなければ空文字）",',
-      '  "tags": ["第1回", "国語"],',
       '  "sections": [ { "title": "第1問", "questions": [ 問題, ... ] } ],',
       '  "groups": [ 完全解答グループ, ... ],',
       '  "conditionalGroups": [ 条件付き配点グループ, ... ],',
@@ -2428,11 +2497,11 @@ const auth = getAuth(fbApp);
     return ''
       + '<div class="bulk-paste-whole">'
       + '<h3 class="section-title">AIで作ったJSONから一括作成</h3>'
-      + '<p class="hint">スクショと下のプロンプトをAIに渡し、返ってきたJSONをここに貼り付けます。大問・問題・完全解答グループ・条件付き配点までまとめて読み込めます（今の大問・グループ・条件付き配点はすべて置き換わります）。</p>'
+      + '<p class="hint">スクショと下のプロンプトをAIに渡し、返ってきたJSONをここに貼り付けます。大問・問題・完全解答グループ・条件付き配点までまとめて読み込めます（今の大問・グループ・条件付き配点はすべて置き換わります）。模試名とタグは読み込まれないので、上の欄に入力してください。</p>'
       + '<div class="row"><button class="btn btn-secondary" data-action="copyAiPrompt">プロンプトをコピー</button>'
       + '<button class="btn-link" data-action="togglePromptView">'+(exam.promptOpen ? 'プロンプトを隠す' : 'プロンプトを表示')+'</button></div>'
       + (exam.promptOpen ? '<textarea readonly rows="12">'+esc(buildAiPrompt(exam))+'</textarea>' : '')
-      + '<label>AIが返したJSON<textarea rows="8" data-field="editingExam.jsonText" placeholder="{ &quot;name&quot;: ... }">'+esc(exam.jsonText||'')+'</textarea></label>'
+      + '<label>AIが返したJSON<textarea rows="8" data-field="editingExam.jsonText" placeholder="{ &quot;sections&quot;: ... }">'+esc(exam.jsonText||'')+'</textarea></label>'
       + '<label>想定満点（任意。入力すると「配点の確認」で照合します）<input type="number" data-field="editingExam.expectedTotal" value="'+(exam.expectedTotal==null ? '' : esc(exam.expectedTotal))+'" placeholder="例: 200"></label>'
       + errs
       + '<button class="btn btn-primary btn-block" data-action="applyJsonImport">JSONを読み込む</button>'
@@ -2444,6 +2513,12 @@ const auth = getAuth(fbApp);
   function buildFinalExam(src){
     if(!src.name || !src.name.trim()){ return { error:'模試名を入力してください' }; }
     if(!src.subject || !String(src.subject).trim()){ return { error:'教科を選択してください' }; }
+    var limRaw = src.timeLimitMin;
+    var timeLimitMin = null;
+    if(limRaw!=='' && limRaw!=null){
+      timeLimitMin = Number(limRaw);
+      if(!isFinite(timeLimitMin) || timeLimitMin<=0 || Math.floor(timeLimitMin)!==timeLimitMin){ return { error:'試験時間は1以上の整数（分）で入力してください' }; }
+    }
     var finalized = {
       id: src.id,
       name: src.name.trim(),
@@ -2451,6 +2526,7 @@ const auth = getAuth(fbApp);
       tags: (src.tagsText||'').split(/[,、]/).map(function(t){ return t.trim(); }).filter(function(t){ return t!==''; }),
       problemUrl: (src.problemUrl||'').trim(),
       explanationUrl: (src.explanationUrl||'').trim(),
+      timeLimitMin: timeLimitMin,
       year: src.year,
       status: src.status||'draft',
       
@@ -2859,9 +2935,7 @@ const auth = getAuth(fbApp);
           cur.sections = cand.sections;
           cur.groups = cand.groups;
           cur.conditionalGroups = cand.conditionalGroups;
-          if(parsed.exam.name) cur.name = parsed.exam.name;
           if(SUBJECTS.indexOf(parsed.exam.subject)!==-1) cur.subject = parsed.exam.subject;
-          if(parsed.exam.tags.length) cur.tagsText = parsed.exam.tags.join('、');
           cur.jsonText = '';
           cur.importErrors = null;
           cur.importReport = { notes:parsed.notes, warnings:parsed.warnings };
