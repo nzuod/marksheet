@@ -127,6 +127,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible{ outline:2px sol
 .stat-label{ font-weight:700; }
 
 .q-result-list{ display:flex; flex-direction:column; }
+.q-section{ margin-top:16px; }
+.q-section-head{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:7px 10px; margin-bottom:2px; border-left:4px solid var(--accent); background:var(--surface); border-radius:0 var(--radius-s) var(--radius-s) 0; font-family:var(--font-display); font-weight:700; font-size:0.95rem; }
+.q-section-score{ font-family:var(--font-body); font-size:0.82rem; font-weight:500; color:var(--ink-soft); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .q-result-row{ display:flex; align-items:center; gap:12px; padding:8px 2px; border-bottom:1px solid var(--line); font-size:0.88rem; }
 .q-result-row .qn{ width:30px; font-weight:700; color:var(--ink-soft); }
 .mark{ width:22px; text-align:center; font-weight:700; }
@@ -1737,8 +1740,7 @@ const auth = getAuth(fbApp);
     if(secSumMax!==sub.max || secSumEarned!==sub.total){
       sectionRows += '<div class="result-row"><span>（大問に含まれない配点）</span><span>'+(sub.total-secSumEarned)+' / '+(sub.max-secSumMax)+'点</span></div>';
     }
-    var qs = exam ? allQuestionsOf(exam) : [];
-    var qRows = qs.map(function(q){
+    function qRowHtml(exam, q){
       var r = sub.perQuestion[q.id];
       if(!r) return '';
       var status = r.correct===true ? '<span class="mark ok">○</span>' : r.correct===false ? '<span class="mark ng">×</span>' : '<span class="mark unknown">―</span>';
@@ -1747,16 +1749,39 @@ const auth = getAuth(fbApp);
       var correctLabel = r.correct===false ? correctAnswerLabel(exam, q) : null;
       var correctAnsHtml = correctLabel!=null ? '<span class="ans">正解: '+esc(correctLabel)+'</span>' : '';
       return '<div class="q-result-row"><span class="qn">'+esc(q.no)+'</span>'+status+'<span class="ya">あなたの解答: '+esc(String(yourAns))+'</span>'+correctAnsHtml+'</div>';
-    }).join('');
-    var cgRows = (sub.conditionalResults||[]).map(function(c){
+    }
+    function cgRowHtml(c){
       var st = c.correct===true ? '<span class="mark ok">○</span>' : c.correct===false ? '<span class="mark ng">×</span>' : '<span class="mark unknown">―</span>';
       var ansText = (c.answerPairs||[]).map(function(a){ return '問'+a.no+'='+(a.value==null?'未回答':choiceLabel(a.value)); }).join('、');
       var detail = esc('あなたの解答: '+ansText);
       if(c.correct!==true && c.condText) detail += '<br>'+esc('条件: '+c.condText);
       return '<div class="cg-result"><div class="cg-head">'+st+'<span class="cg-title">'+esc(c.label)+'</span><span class="cg-pts">+'+c.earned+' / '+c.points+'点</span></div>'
         + '<div class="cg-detail">'+detail+'</div></div>';
+    }
+    // 条件付き配点は、計上先の大問の中に入れる（大問が特定できないものだけ、末尾の別枠に出す）
+    var examSecs = exam ? (exam.sections||[]) : [];
+    var secIdSet = {};
+    examSecs.forEach(function(sec){ secIdSet[sec.id] = true; });
+    var cgBySec = {}, cgLoose = [];
+    (sub.conditionalResults||[]).forEach(function(c){
+      var html = cgRowHtml(c);
+      if(c.sectionId && secIdSet[c.sectionId]){ (cgBySec[c.sectionId] = cgBySec[c.sectionId] || []).push(html); }
+      else cgLoose.push(html);
+    });
+    var aggById = {};
+    secList.forEach(function(ent){ aggById[ent.id] = ent.data; });
+    // 問題ごとの結果を大問ごとに区切って表示する
+    var qRows = examSecs.map(function(sec, si){
+      var rows = (sec.questions||[]).map(function(q){ return qRowHtml(exam, q); }).join('');
+      var cgs = (cgBySec[sec.id]||[]).join('');
+      if(!rows && !cgs) return '';
+      var agg = aggById[sec.id];
+      var title = (sec.title||'').trim() || ('第'+(si+1)+'問');
+      return '<div class="q-section"><div class="q-section-head"><span>'+esc(title)+'</span>'
+        + (agg ? '<span class="q-section-score">'+(Number(agg.earned)||0)+' / '+(Number(agg.max)||0)+'点</span>' : '')
+        + '</div><div class="q-result-list">'+rows+cgs+'</div></div>';
     }).join('');
-    var cgHtml = cgRows ? '<h2>条件付き配点</h2><div class="q-result-list">'+cgRows+'</div>' : '';
+    var cgHtml = cgLoose.length ? '<h2>条件付き配点</h2><div class="q-result-list">'+cgLoose.join('')+'</div>' : '';
     return ''
       + '<div class="topbar"><button class="btn-link" data-action="backFromResult">← 戻る</button><h1>結果</h1><div></div></div>'
       + '<div class="score-hero"><div class="score-num">'+sub.total+'<span class="score-max">/ '+sub.max+'点</span></div><div class="score-rate">正答率 '+rate+'%</div>'
@@ -1765,7 +1790,7 @@ const auth = getAuth(fbApp);
       + '</div>'
       + (exam && exam.explanationUrl ? '<a class="explanation-link" href="'+esc(exam.explanationUrl)+'" target="_blank" rel="noopener noreferrer">解説</a>' : '')
       + '<h2>大問別結果</h2><div class="result-table">'+sectionRows+'</div>'
-      + '<h2>問題ごとの結果</h2><div class="q-result-list">'+qRows+'</div>'
+      + '<h2>問題ごとの結果</h2>'+qRows
       + cgHtml
       + '<button class="btn btn-secondary btn-block" style="margin-top:20px" data-action="backFromResult">← 戻る</button>';
   }
