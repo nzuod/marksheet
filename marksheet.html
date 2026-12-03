@@ -1674,7 +1674,9 @@ const auth = getAuth(fbApp);
           var selected = answers[q.id]===val;
           bubbles += '<button type="button" class="bubble '+(selected?'selected':'')+'" data-action="pickAnswer" data-qid="'+q.id+'" data-num="'+val+'">'+choiceLabel(val)+'</button>';
         }
-        return '<div class="q-row"><div class="q-no">'+globalNo+'</div><div class="bubbles'+(n>10?' dense':'')+'">'+bubbles+'</div></div>';
+        // 表示する番号は、模試に登録した問題番号(no)を優先する（欠番があっても解答欄の番号とずれない）。空のときだけ通し番号
+        var shownNo = (q.no!=null && String(q.no).trim()!=='') ? String(q.no).trim() : String(globalNo);
+        return '<div class="q-row"><div class="q-no">'+esc(shownNo)+'</div><div class="bubbles'+(n>10?' dense':'')+'">'+bubbles+'</div></div>';
       }).join('');
       // 大問名は結果画面でのみ表示し、解答画面には出さない。区切りとラップ記録ボタンだけ挟む。
       var divider = si>0 ? '<div class="section-divider"></div>' : '';
