@@ -1,0 +1,550 @@
+import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js";
+import { auth } from "./firebase.js";
+import { buildAiPrompt, buildImportCandidate, extractJsonText, jsonToExam } from "./ai-import.js";
+import { exportResult } from "./export.js";
+import { allQuestionsOf, computePointsSummary, updatePointsSummary } from "./points.js";
+import { buildFinalExam, loadExamForEdit, makeBlankExam, parseBulkRows, parseWholeBulkRows, renderAdminHome, renderExamEdit } from "./render-admin.js";
+import { dashFilterIsEmpty, drawTrendChart, heatFilterIsEmpty, refreshDashControls, refreshHeatControls, renderAnswerScreen, renderExamListBody, renderExamResult, renderKeyRecover, renderLogin, renderPastListBody, renderStudentHome } from "./render-student.js";
+import { gradeExam } from "./scoring.js";
+import { openConfirm, renderModal, setDeep, setState, showToast, state } from "./state.js";
+import { deleteDraftsForExam, getDrafts, getExams, getSubs, resetCaches, saveDrafts, saveExams, saveSubs, stopAllSubscriptions, subscribeAdminData, subscribeStudentData } from "./store.js";
+import { ensureExamTimerTick, examTimeLimitMsOf, examTimerElapsedMs, makeBlankExamTimer, stopExamTimerTick } from "./timer.js";
+import { ADMIN_EMAIL, LS, SUBJECTS, VALID_STUDENT_KEYS, choiceLabel, esc, gakunendoLabel, generateKeyFromNumber, loadJSON, saveJSON, uid } from "./util.js";
+
+// ---- main render ----
+// 画面（解答／結果／編集など）が切り替わったときだけ、先頭までスクロールを戻す。
+// 解答の選択など同じ画面内の再描画では動かさない。
+var lastNavKey = null;
+
+function currentNavKey(){
+  var sc = state.screen, id = '';
+  if(sc==='examAnswer') id = state.currentExamId;
+  else if(sc==='examResult') id = state.currentSubmission && state.currentSubmission.id;
+  else if(sc==='examEdit') id = state.editingExam && state.editingExam.id;
+  return sc+'|'+(id||'');
+}
+
+export function render(){
+  var app = document.getElementById('app');
+  var html;
+  if(state.screen==='loading'){
+    html = '<div class="login-hero"><h1>マークシート自動採点</h1><p class="sub">読み込み中…</p></div>';
+  } else if(!state.user){
+    html = state.screen==='keyRecover' ? renderKeyRecover() : renderLogin();
+  } else if(state.user.type==='student'){
+    if(state.screen==='examAnswer') html = renderAnswerScreen();
+    else if(state.screen==='examResult') html = renderExamResult();
+    else html = renderStudentHome();
+  } else {
+    if(state.screen==='examEdit') html = renderExamEdit();
+    else html = renderAdminHome();
+  }
+  html += renderModal();
+  if(state.toast) html += '<div class="toast">'+esc(state.toast)+'</div>';
+  app.innerHTML = html;
+
+  var navKey = currentNavKey();
+  if(navKey!==lastNavKey){
+    lastNavKey = navKey;
+    window.scrollTo(0,0);
+    document.documentElement.scrollTop = 0; document.body.scrollTop = 0;
+  }
+
+  var onAnswerScreen = !!(state.user && state.user.type==='student' && state.screen==='examAnswer');
+  if(onAnswerScreen && state.examTimer && state.examTimer.running) ensureExamTimerTick(); else stopExamTimerTick();
+
+  var onTrendTab = !!(state.user && state.user.type==='student' && state.screen!=='examAnswer' && state.screen!=='examResult' && state.studentTab==='trend');
+  if(onTrendTab) drawTrendChart();
+}
+
+// ---- actions ----
+export function doSubmitAnswer(auto){
+  var exam = getExams().filter(function(e){ return e.id===state.currentExamId; })[0];
+  var result = gradeExam(exam, state.currentAnswers);
+  var elapsedMs = examTimerElapsedMs();
+  var limMs = examTimeLimitMsOf(exam);
+  if(limMs && elapsedMs>limMs) elapsedMs = limMs; // 画面が止まっていた分は試験時間を超えて記録しない
+  var laps = (state.examTimer && state.examTimer.laps) ? state.examTimer.laps.slice() : [];
+  var sub = {
+    id: uid('sub'), examId: exam.id, examName: exam.name, subject: (exam.subject||'').trim(), examTags: (exam.tags||[]).slice(), studentKey: state.user.key,
+    submittedAt: Date.now(), total: result.total, max: result.max,
+    perQuestion: result.perQuestion, sectionAgg: result.sectionAgg, sectionAggVersion: result.sectionAggVersion, sectionOrder: result.sectionOrder, conditionalResults: result.conditionalResults,
+    answers: Object.assign({}, state.currentAnswers),
+    elapsedMs: elapsedMs, laps: laps
+  };
+  if(auto===true) sub.autoSubmitted = true;
+  var subs = getSubs(); subs.push(sub); saveSubs(subs);
+  var drafts = getDrafts(); delete drafts[state.user.key+'__'+exam.id]; saveDrafts(drafts);
+  stopExamTimerTick();
+  state.examTimer = null; state.examTimerExamId = null;
+  setState({screen:'examResult', currentSubmission: sub, currentAnswers:null, resultOrigin:'list'});
+}
+
+function saveExamAction(){
+  var built = buildFinalExam(state.editingExam);
+  if(built.error){ showToast(built.error); return; }
+  var finalized = built.exam;
+  var exams = getExams();
+  var idx = -1;
+  for(var i=0;i<exams.length;i++){ if(exams[i].id===finalized.id){ idx=i; break; } }
+  if(idx>=0) exams[idx]=finalized; else exams.push(finalized);
+  saveExams(exams);
+  setState({screen:'adminHome', adminTab:'exams', editingExam:null});
+}
+
+var handlers = {
+  doLogin: function(){
+    var key = (state.keyInput||'').trim();
+    if(!key){ setState({error:'ログインキーを入力してください'}); return; }
+    setState({error:null});
+    // まず「共有の管理者キー」として試す（Firebase側で検証。合っていれば管理者としてサインインする）。
+    // 一致しなければ、生徒キーの一覧と照合する。
+    signInWithEmailAndPassword(auth, ADMIN_EMAIL, key).catch(function(){
+      if(!VALID_STUDENT_KEYS.has(key)){
+        setState({error:'ログインキーが正しくありません。伝えられたキーをそのまま、正確に入力してください。'});
+        return;
+      }
+      var student = {type:'student', key:key};
+      saveJSON(LS.USER, student);
+      subscribeStudentData(key);
+      state.examTimer = null; state.examTimerExamId = null;
+      setState({user:student, screen:'studentHome', studentTab:'list', error:null, keyInput:''});
+    });
+    // 管理者キーとして成功した場合はonAuthStateChangedが検知してadminHomeへ遷移する
+  },
+  showRecover: function(){ setState({screen:'keyRecover', error:null, recoverResult:null}); },
+  backToLogin: function(){ setState({screen:'login', recoverResult:null, error:null}); },
+  doRecover: function(){
+    var email = (state.recoverEmail||'').trim();
+    if(!/^[^\s@]+@[^\s@]+\.ed\.jp$/i.test(email)){
+      setState({error:'メールアドレスが正しくありません'});
+      return;
+    }
+    var local = email.slice(0, email.indexOf('@'));
+    var res = generateKeyFromNumber(local);
+    if(!res){ setState({error:'メールアドレスの数字部分を3桁以上、正しく入力してください'}); return; }
+    setState({recoverResult:res, error:null});
+  },
+  useRecoveredKey: function(){
+    var student = {type:'student', key: state.recoverResult.text};
+    saveJSON(LS.USER, student);
+    subscribeStudentData(student.key);
+    state.examTimer = null; state.examTimerExamId = null;
+    setState({user:student, screen:'studentHome', studentTab:'list', recoverResult:null, recoverEmail:''});
+  },
+  logout: function(){
+    localStorage.removeItem(LS.USER);
+    stopAllSubscriptions();
+    stopExamTimerTick();
+    resetCaches();
+    state.examTimer = null; state.examTimerExamId = null;
+    if(state.user && state.user.type==='admin'){
+      signOut(auth).catch(function(){});
+      // signOut後はonAuthStateChangedが検知し、匿名サインインしてログイン画面に戻す
+    } else {
+      setState({user:null, screen:'login', keyInput:''});
+    }
+  },
+  setStudentTab: function(el){ setState({studentTab: el.dataset.tab}); },
+  setAdminTab: function(el){ setState({adminTab: el.dataset.tab}); },
+  openExam: function(el){
+    var eid = el.dataset.eid;
+    var exam = getExams().filter(function(e){ return e.id===eid; })[0];
+    if(!exam) return;
+    var saved = getDrafts()[state.user.key+'__'+eid];
+    var answers = {};
+    allQuestionsOf(exam).forEach(function(q){ answers[q.id] = (saved && saved[q.id]!=null) ? saved[q.id] : null; });
+    // 同じ模試に戻ってきた場合はこれまでの経過時間・ラップを引き継いで再開し、
+    // 別の模試を開いた場合はタイマーを新しく作り直す。いずれも自動的にスタートする。
+    if(!state.examTimer || state.examTimerExamId!==eid){
+      state.examTimer = makeBlankExamTimer();
+      state.examTimerExamId = eid;
+    }
+    state.examTimer.running = true;
+    state.examTimer.startedAt = Date.now();
+    setState({screen:'examAnswer', currentExamId:eid, currentAnswers:answers});
+  },
+  leaveAnswerScreen: function(){
+    if(state.examTimer && state.examTimer.running){
+      state.examTimer.accumulatedMs = examTimerElapsedMs();
+      state.examTimer.running = false; state.examTimer.startedAt = null;
+    }
+    stopExamTimerTick();
+    setState({screen:'studentHome', studentTab:'list', currentExamId:null, currentAnswers:null});
+  },
+  toggleExamTimer: function(){
+    var t = state.examTimer;
+    if(!t) return;
+    if(t.running){
+      t.accumulatedMs = examTimerElapsedMs();
+      t.running = false; t.startedAt = null;
+      stopExamTimerTick();
+    } else {
+      t.running = true; t.startedAt = Date.now();
+    }
+    render();
+  },
+  recordExamLap: function(el){
+    var t = state.examTimer;
+    if(!t) return;
+    var secId = el.dataset.secid;
+    t.laps = t.laps.filter(function(l){ return l.sectionId!==secId; });
+    var totalNow = examTimerElapsedMs();
+    var prevTotal = t.laps.reduce(function(sum,l){ return sum+l.lapMs; }, 0);
+    var exam = getExams().filter(function(e){ return e.id===state.currentExamId; })[0];
+    var sec = exam ? (exam.sections||[]).filter(function(s){ return s.id===secId; })[0] : null;
+    t.laps.push({ sectionId:secId, sectionTitle: sec ? sec.title : '', lapMs: Math.max(0,totalNow-prevTotal), totalMs: totalNow });
+    render();
+  },
+  pickAnswer: function(el){
+    var qid = el.dataset.qid, num = Number(el.dataset.num);
+    if(state.currentAnswers[qid]===num){ state.currentAnswers[qid]=null; } else { state.currentAnswers[qid]=num; }
+    render();
+  },
+  saveDraft: function(){
+    var drafts = getDrafts();
+    drafts[state.user.key+'__'+state.currentExamId] = state.currentAnswers;
+    saveDrafts(drafts);
+    showToast('保存しました');
+  },
+  confirmSubmit: function(){
+    var exam = getExams().filter(function(e){ return e.id===state.currentExamId; })[0];
+    var qs = allQuestionsOf(exam);
+    var unanswered = qs.filter(function(q){ return state.currentAnswers[q.id]==null; }).length;
+    openConfirm({
+      message:'回答を採点しますか？採点後は回答を変更できません。',
+      warn: unanswered>0 ? ('未回答の問題が'+unanswered+'問あります。') : null,
+      confirmLabel:'採点する',
+      onConfirm: doSubmitAnswer
+    });
+  },
+  copyResultText: function(){ exportResult(false); },
+  copyResultForAi: function(){ exportResult(true); },
+  backFromResult: function(){ setState({screen:'studentHome', studentTab: state.resultOrigin==='past'?'past':'list', currentSubmission:null}); },
+  viewPastResult: function(el){
+    var sub = getSubs().filter(function(s){ return s.id===el.dataset.sid; })[0];
+    if(!sub || !state.user || sub.studentKey!==state.user.key){ showToast('この結果を開けませんでした'); return; }
+    setState({screen:'examResult', currentSubmission:sub, resultOrigin:'past'});
+  },
+  deletePastResult: function(el){
+    var sid = el.dataset.sid;
+    openConfirm({ message:'この結果を削除しますか？', danger:true, confirmLabel:'削除する', onConfirm:function(){
+      saveSubs(getSubs().filter(function(s){ return s.id!==sid; }));
+      render();
+    }});
+  },
+  newExam: function(){ setState({screen:'examEdit', editingExam: loadExamForEdit(makeBlankExam())}); },
+  editExam: function(el){
+    var exam = getExams().filter(function(e){ return e.id===el.dataset.eid; })[0];
+    if(!exam) return;
+    setState({screen:'examEdit', editingExam: loadExamForEdit(exam)});
+  },
+  cancelEdit: function(){ setState({screen:'adminHome', adminTab:'exams', editingExam:null}); },
+  cycleStatus: function(el){
+    var exams = getExams();
+    var ex = exams.filter(function(e){ return e.id===el.dataset.eid; })[0];
+    if(!ex) return;
+    var order=['draft','published','hidden'];
+    ex.status = order[(order.indexOf(ex.status)+1)%order.length];
+    saveExams(exams);
+    render();
+  },
+  deleteExam: function(el){
+    var eid = el.dataset.eid;
+    openConfirm({ message:'この模試を削除しますか？関連する提出結果・途中保存もすべて削除されます。', danger:true, confirmLabel:'削除する', onConfirm:function(){
+      saveExams(getExams().filter(function(e){ return e.id!==eid; }));
+      saveSubs(getSubs().filter(function(s){ return s.examId!==eid; }));
+      deleteDraftsForExam(eid);
+      render();
+    }});
+  },
+  addSection: function(){ state.editingExam.sections.push({id:uid('sec'), title:'', questions:[], bulkText:''}); render(); },
+  removeSection: function(el){ state.editingExam.sections.splice(Number(el.dataset.si),1); render(); },
+  addQuestion: function(el){
+    var si = Number(el.dataset.si);
+    var sec = state.editingExam.sections[si];
+    sec.questions.push({ id:uid('q'), no:String(sec.questions.length+1), choices:null, type:'normal', points:1, answer:null, candidatesText:'', groupId:'' });
+    render();
+  },
+  removeQuestion: function(el){
+    var si = Number(el.dataset.si), qi = Number(el.dataset.qi);
+    state.editingExam.sections[si].questions.splice(qi,1);
+    render();
+  },
+  addGroup: function(){
+    state.editingExam.groups = state.editingExam.groups || [];
+    state.editingExam.groups.push({groupId:'', points:0, mode:'combo', combosText:['']});
+    render();
+  },
+  removeGroup: function(el){ state.editingExam.groups.splice(Number(el.dataset.gi),1); render(); },
+  addCombo: function(el){ state.editingExam.groups[Number(el.dataset.gi)].combosText.push(''); render(); },
+  removeCombo: function(el){
+    var gi = Number(el.dataset.gi), ci = Number(el.dataset.ci);
+    state.editingExam.groups[gi].combosText.splice(ci,1);
+    render();
+  },
+  addCondGroup: function(){
+    state.editingExam.conditionalGroups = state.editingExam.conditionalGroups || [];
+    state.editingExam.conditionalGroups.push({
+      id:uid('cg'), label:'', sectionId:'', mode:'and', points:0, allowDuplicates:false,
+      andTargets:[{no:'', allowedText:''}],
+      triggerNo:'', matchMode:'multi', branches:[{whenText:'', targetsText:'', allowedText:''}]
+    });
+    render();
+  },
+  removeCondGroup: function(el){ state.editingExam.conditionalGroups.splice(Number(el.dataset.ci),1); render(); },
+  addCondTarget: function(el){ state.editingExam.conditionalGroups[Number(el.dataset.ci)].andTargets.push({no:'', allowedText:''}); render(); },
+  removeCondTarget: function(el){
+    var cg = state.editingExam.conditionalGroups[Number(el.dataset.ci)];
+    cg.andTargets.splice(Number(el.dataset.ti),1);
+    render();
+  },
+  addCondBranch: function(el){ state.editingExam.conditionalGroups[Number(el.dataset.ci)].branches.push({whenText:'', targetsText:'', allowedText:''}); render(); },
+  removeCondBranch: function(el){
+    var cg = state.editingExam.conditionalGroups[Number(el.dataset.ci)];
+    cg.branches.splice(Number(el.dataset.bi),1);
+    render();
+  },
+  applyWholeBulk: function(){
+    var rows = parseWholeBulkRows(state.editingExam.wholeBulkText);
+    if(rows.length===0){ showToast('貼り付けたデータから大問・番号・解答を読み取れませんでした'); return; }
+    var sectionOrder = [];
+    var sectionMap = {};
+    rows.forEach(function(r){
+      if(!sectionMap[r.section]){
+        sectionMap[r.section] = { id:uid('sec'), title:r.section, questions:[], bulkText:'' };
+        sectionOrder.push(r.section);
+      }
+      sectionMap[r.section].questions.push({ id:uid('q'), no:r.no, choices:r.choices, type:'normal', points:r.points, answer:choiceLabel(r.answer), candidatesText:'', groupId:'' });
+    });
+    var newSections = sectionOrder.map(function(name){ return sectionMap[name]; });
+    openConfirm({
+      message: '「'+sectionOrder.join('」「')+'」の'+newSections.length+'個の大問、計'+rows.length+'問を作成します。現在登録されているすべての大問は置き換えられます。',
+      warn:'この操作は取り消せません。',
+      confirmLabel:'作成する',
+      danger:true,
+      onConfirm:function(){
+        state.editingExam.sections = newSections;
+        render();
+      }
+    });
+  },
+  applyBulk: function(el){
+    var si = Number(el.dataset.si);
+    var sec = state.editingExam.sections[si];
+    var rows = parseBulkRows(sec.bulkText);
+    if(rows.length===0){ showToast('貼り付けたデータから番号・解答を読み取れませんでした'); return; }
+    openConfirm({
+      message: rows.length+'件のデータをこの大問に反映します。現在のこの大問の問題リストは置き換えられます。',
+      warn: '一問ずつ編集した内容は上書きされます。よろしいですか？',
+      confirmLabel:'反映する',
+      danger:true,
+      onConfirm:function(){
+        sec.questions = rows.map(function(r){
+          return { id:uid('q'), no:r.no, choices:null, type:'normal', points:r.points, answer:choiceLabel(r.answer), candidatesText:'', groupId:'' };
+        });
+        render();
+      }
+    });
+  },
+  saveExam: function(){ saveExamAction(); },
+  togglePromptView: function(){ state.editingExam.promptOpen = !state.editingExam.promptOpen; render(); },
+  copyAiPrompt: function(){
+    var text = buildAiPrompt(state.editingExam);
+    function done(){ showToast('プロンプトをコピーしました'); }
+    function fallback(){
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand('copy'); done(); }
+      catch(e){ showToast('コピーできませんでした。「プロンプトを表示」から手動でコピーしてください'); }
+      document.body.removeChild(ta);
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done, fallback); }
+    else fallback();
+  },
+  clearImportReport: function(){ state.editingExam.importReport = null; render(); },
+  applyJsonImport: function(){
+    var ex = state.editingExam;
+    ex.importErrors = null;
+    var txt = extractJsonText(ex.jsonText);
+    if(txt==null){ ex.importErrors = ['JSONが見つかりません。AIの出力（{ から } まで）を貼り付けてください']; render(); return; }
+    var raw;
+    try{ raw = JSON.parse(txt); }
+    catch(e){ ex.importErrors = ['JSONの形式が正しくありません：'+e.message]; render(); return; }
+    var parsed = jsonToExam(raw);
+    if(parsed.errors.length){ ex.importErrors = parsed.errors; render(); return; }
+    var cand = buildImportCandidate(parsed, ex);
+    // 保存時と同じ検証（条件付き配点の対象問題が実在するか等）にかける。模試名が空でも取り込みは止めない
+    var chk = buildFinalExam(Object.assign({}, cand, { name:(cand.name||'').trim() || '（仮）', subject:(cand.subject||'').trim() || '（仮）' }));
+    if(chk.error){ ex.importErrors = [chk.error]; render(); return; }
+    var sm = computePointsSummary(cand);
+    var nQ = 0;
+    cand.sections.forEach(function(s){ nQ += s.questions.length; });
+    var warns = [];
+    var exp = ex.expectedTotal;
+    if(exp!=='' && exp!=null && !isNaN(Number(exp)) && Number(exp)!==sm.total){ warns.push('想定満点 '+Number(exp)+'点と合いません（読み取った満点: '+sm.total+'点）。'); }
+    var nWarn = parsed.warnings.length + sm.warnings.length;
+    if(nWarn>0) warns.push('確認事項が'+nWarn+'件あります（読み込み後に表示されます）。');
+    openConfirm({
+      message:'大問'+cand.sections.length+'個・計'+nQ+'問を読み込みます（満点 '+sm.total+'点）。現在の大問・完全解答グループ・条件付き配点はすべて置き換えられます。',
+      warn: warns.length ? warns.join('') : null,
+      confirmLabel:'読み込む',
+      danger:true,
+      onConfirm:function(){
+        var cur = state.editingExam;
+        cur.sections = cand.sections;
+        cur.groups = cand.groups;
+        cur.conditionalGroups = cand.conditionalGroups;
+        if(SUBJECTS.indexOf(parsed.exam.subject)!==-1) cur.subject = parsed.exam.subject;
+        cur.jsonText = '';
+        cur.importErrors = null;
+        cur.importReport = { notes:parsed.notes, warnings:parsed.warnings };
+        render();
+        showToast('読み込みました。内容を確認して保存してください');
+      }
+    });
+  },
+  bulkDeleteYear: function(){
+    var yearsAvail = [];
+    getExams().forEach(function(e){ if(e.year!=null && yearsAvail.indexOf(e.year)===-1) yearsAvail.push(e.year); });
+    var y = state.adminDeleteYear!=null ? Number(state.adminDeleteYear) : yearsAvail[0];
+    if(y==null) return;
+    openConfirm({ message:gakunendoLabel(y)+'のデータを一括削除しますか？この操作は取り消せません。', danger:true, confirmLabel:'削除する', onConfirm:function(){
+      var exams = getExams();
+      var removedIds = exams.filter(function(e){ return e.year===y; }).map(function(e){ return e.id; });
+      saveExams(exams.filter(function(e){ return e.year!==y; }));
+      saveSubs(getSubs().filter(function(s){ return removedIds.indexOf(s.examId)===-1; }));
+      removedIds.forEach(function(eid){ deleteDraftsForExam(eid); });
+      setState({adminDeleteYear:null});
+    }});
+  },
+  setTrendMode: function(el){ var m = el.dataset.mode; setState({trendMode: (m==='dashboard' || m==='heatmap') ? m : 'chart'}); },
+  applyHeat: function(){
+    if(heatFilterIsEmpty()) return;
+    var f = state.filters.heat;
+    state.heat.applied = { text:(f.text||'').trim(), tags:(f.tags||[]).slice() };
+    render();
+  },
+  applyDash: function(){
+    if(dashFilterIsEmpty()) return;
+    var f = state.filters.dash;
+    state.dash.applied = { text:(f.text||'').trim(), tags:(f.tags||[]).slice() };
+    render();
+  },
+  toggleDashMetric: function(el){
+    var k = el.dataset.metric;
+    if(!Object.prototype.hasOwnProperty.call(state.dash.metrics, k)) return;
+    state.dash.metrics[k] = !state.dash.metrics[k];
+    render();
+  },
+  toggleFilterPanel: function(el){
+    var f = state.filters[el.dataset.scope];
+    if(!f) return;
+    f.open = !f.open;
+    render();
+  },
+  toggleFilterTag: function(el){
+    var f = state.filters[el.dataset.scope];
+    if(!f) return;
+    var tag = el.dataset.tag;
+    var cur = (f.tags||[]).slice();
+    var i = cur.indexOf(tag);
+    if(i===-1) cur.push(tag); else cur.splice(i,1);
+    f.tags = cur;
+    render();
+  },
+  clearFilterTags: function(el){
+    var f = state.filters[el.dataset.scope];
+    if(!f) return;
+    f.tags = [];
+    render();
+  },
+  closeModal: function(){ setState({modal:null}); },
+  modalConfirm: function(){
+    var m = state.modal;
+    setState({modal:null});
+    if(m && m.onConfirm) m.onConfirm();
+  }
+};
+
+// ---- event wiring ----
+var appEl = document.getElementById('app');
+
+appEl.addEventListener('click', function(e){
+  var el = e.target.closest('[data-action]');
+  if(!el) return;
+  var fn = handlers[el.dataset.action];
+  if(fn) fn(el, e);
+});
+
+function onFieldChange(e){
+  var el = e.target.closest('[data-field]');
+  if(!el) return;
+  var val = el.value;
+  if(el.type==='checkbox'){ val = el.checked; }
+  else if(el.type==='number'){ val = val===''? '' : Number(val); }
+  setDeep(state, el.dataset.field, val);
+}
+
+appEl.addEventListener('input', function(e){
+  onFieldChange(e);
+  updatePointsSummary();
+  var el = e.target.closest('[data-field]');
+  // 検索欄の入力中は、フォーカスを保つため、一覧やグラフの部分だけを更新する
+  if(el && el.dataset.filterInput && state.user){
+    var scope = el.dataset.scope;
+    if(scope==='trend'){ drawTrendChart(); }
+    else if(scope==='dash'){ refreshDashControls(); }
+    else if(scope==='heat'){ refreshHeatControls(); }
+    else {
+      var body = document.getElementById(scope==='past' ? 'pastListBody' : 'examListBody');
+      if(body) body.innerHTML = scope==='past' ? renderPastListBody() : renderExamListBody();
+    }
+  }
+});
+
+appEl.addEventListener('change', function(e){
+  onFieldChange(e);
+  updatePointsSummary();
+  var el = e.target.closest('[data-field][data-rerender="true"]');
+  if(el) render();
+});
+
+render();
+
+// ---- 認証ブートストラップ ----
+// Firebaseの認証状態が確定するたびに呼ばれる。管理者はメール/パスワードでの実サインイン、
+// 生徒は匿名サインイン＋端末に記憶したキーで判定する。
+onAuthStateChanged(auth, function(user){
+  if(!user){
+    stopAllSubscriptions();
+    resetCaches();
+    var savedUser = loadJSON(LS.USER, null);
+    var expectingRestore = !!(savedUser && savedUser.type==='student' && VALID_STUDENT_KEYS.has(savedUser.key));
+    state.user = null;
+    if(!expectingRestore && state.screen!=='keyRecover'){
+      state.screen = 'login';
+    }
+    render();
+    signInAnonymously(auth).catch(function(err){ console.error(err); showToast('サーバーへの接続に失敗しました'); });
+    return;
+  }
+  if(user.isAnonymous===false){
+    // メール/パスワードでの実サインイン＝管理者
+    var admin = {type:'admin'};
+    saveJSON(LS.USER, admin);
+    subscribeAdminData();
+    setState({user:admin, screen:'adminHome', adminTab:'exams', error:null});
+  } else {
+    // 匿名サインイン。端末に記憶済みの生徒キーがあれば自動的に復帰する
+    var saved = loadJSON(LS.USER, null);
+    if(saved && saved.type==='student' && VALID_STUDENT_KEYS.has(saved.key)){
+      subscribeStudentData(saved.key);
+      setState({user:saved, screen:'studentHome', studentTab:'list'});
+    } else {
+      if(state.screen==='loading') state.screen = 'login';
+      render();
+    }
+  }
+});
