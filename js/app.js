@@ -1,3 +1,4 @@
+import { helpTopic, renderHelpModal } from "./help.js";
 import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js";
 import { auth } from "./firebase.js";
 import { buildAiPrompt, buildImportCandidate, extractJsonText, jsonToExam } from "./ai-import.js";
@@ -40,6 +41,7 @@ export function render(){
     else html = renderAdminHome();
   }
   html += renderModal();
+  html += renderHelpModal();
   if(state.toast) html += '<div class="toast">'+esc(state.toast)+'</div>';
   app.innerHTML = html;
 
@@ -452,12 +454,30 @@ var handlers = {
     var i = cur.indexOf(tag);
     if(i===-1) cur.push(tag); else cur.splice(i,1);
     f.tags = cur;
+    if(el.dataset.scope==='exam') f.page = 1;
     render();
   },
+  setExamPage: function(el){
+    state.filters.exam.page = Number(el.dataset.page)||1;
+    render();
+    window.scrollTo(0,0);
+  },
+  // つづき行の［破棄］。確認のあと、提出処理と同じ手順で途中保存を消す
+  discardDraft: function(el){
+    var eid = el.dataset.eid;
+    openConfirm({ message:'途中保存を削除しますか？この操作は取り消せません。', danger:true, confirmLabel:'削除する', onConfirm:function(){
+      var drafts = getDrafts(); delete drafts[state.user.key+'__'+eid]; saveDrafts(drafts);
+      render();
+    }});
+  },
+  openHelp: function(){ setState({help:{topic:helpTopic()}}); },
+  helpGo: function(el){ setState({help:{topic:el.dataset.topic}}); },
+  closeHelp: function(){ setState({help:null}); },
   clearFilterTags: function(el){
     var f = state.filters[el.dataset.scope];
     if(!f) return;
     f.tags = [];
+    if(el.dataset.scope==='exam') f.page = 1;
     render();
   },
   closeModal: function(){ setState({modal:null}); },
@@ -498,6 +518,7 @@ appEl.addEventListener('input', function(e){
     else if(scope==='dash'){ refreshDashControls(); }
     else if(scope==='heat'){ refreshHeatControls(); }
     else {
+      if(scope==='exam') state.filters.exam.page = 1;
       var body = document.getElementById(scope==='past' ? 'pastListBody' : 'examListBody');
       if(body) body.innerHTML = scope==='past' ? renderPastListBody() : renderExamListBody();
     }

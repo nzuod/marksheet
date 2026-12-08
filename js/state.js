@@ -94,13 +94,13 @@ export var state = {
   heat:{ applied:null },
   // 検索・タグ絞り込みの状態。模試一覧／過去の結果／成績推移でそれぞれ別々に持つ
   filters:{
-    exam:{ text:'', tags:[], open:false },
+    exam:{ text:'', tags:[], open:false, page:1 },
     past:{ text:'', tags:[], open:false },
     trend:{ text:'', tags:[], open:false },
     dash:{ text:'', tags:[], open:false },
     heat:{ text:'', tags:[], open:false }
   },
-  modal:null, toast:null
+  modal:null, help:null, toast:null
 };
 
 export function setState(patch){ Object.assign(state, patch); render(); }

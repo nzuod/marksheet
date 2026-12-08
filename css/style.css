@@ -249,3 +249,29 @@ label.check input{ width:auto; margin:0; }
 @media (max-width:400px){
   .bubble{ width:34px; height:34px; }
 }
+
+/* ---- 第1弾：ページャー／つづき行／ヘルプ ---- */
+.pager{ margin:16px 0 8px; text-align:center; }
+.pager-nav{ display:flex; justify-content:center; align-items:center; gap:4px; flex-wrap:wrap; }
+.pager-btn{ min-width:34px; height:34px; padding:0 10px; border:1px solid var(--line); border-radius:var(--radius-s); background:var(--surface); color:var(--ink); font-family:var(--font-body); font-size:0.88rem; cursor:pointer; }
+.pager-btn.active{ background:var(--accent); color:var(--accent-contrast); border-color:var(--accent); font-weight:700; }
+.pager-btn:disabled{ opacity:0.4; cursor:default; }
+.pager-gap{ color:var(--ink-soft); padding:0 2px; }
+.pager-info{ margin-top:8px; font-size:0.78rem; color:var(--ink-soft); }
+.resume-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; margin-bottom:8px; background:var(--warn-soft); border-radius:var(--radius-m); }
+.resume-name{ font-weight:700; font-size:0.92rem; min-width:0; overflow-wrap:anywhere; }
+.resume-label{ color:var(--warn); }
+.resume-actions{ display:flex; align-items:center; gap:10px; flex-shrink:0; }
+.resume-row .btn{ padding:8px 14px; font-size:0.85rem; }
+.topbar-right{ display:flex; align-items:center; gap:8px; flex-shrink:0; white-space:nowrap; }
+.topbar:has(.topbar-right) h1{ white-space:nowrap; }
+.topbar:has(.topbar-right) .user-badge{ min-width:0; overflow-wrap:anywhere; }
+.help-btn{ width:30px; height:30px; padding:0; border-radius:50%; border:1px solid var(--accent); background:none; color:var(--accent); font-family:'Playfair Display',Georgia,serif; font-style:italic; font-size:1.2rem; line-height:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+.login-hero{ position:relative; }
+.help-corner{ position:absolute; top:6px; right:0; }
+.help-modal{ max-height:80vh; overflow-y:auto; }
+.help-modal h2{ font-size:1.05rem; margin:0 0 10px; }
+.help-list{ margin:0 0 14px; padding-left:1.2em; font-size:0.92rem; }
+.help-list li{ margin-bottom:6px; }
+.help-links{ border-top:1px solid var(--line); padding-top:10px; font-size:0.8rem; color:var(--ink-soft); display:flex; flex-wrap:wrap; gap:2px 12px; align-items:center; }
+.help-links .btn-link{ font-size:0.8rem; padding:4px 0; }

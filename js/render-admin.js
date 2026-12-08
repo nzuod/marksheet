@@ -1,3 +1,4 @@
+import { helpButton } from "./help.js";
 import { renderJsonImportBox } from "./ai-import.js";
 import { allQuestionsOf, renderPointsBarText, renderPointsSummaryHtml } from "./points.js";
 import { findQuestionByNo, parseNoList, parseValueList } from "./scoring.js";
@@ -98,7 +99,7 @@ export function renderAdminHome(){
   var usageLevel = usageEstimate().level;
   var usageDot = usageLevel==='ok' ? '' : '<span class="tab-dot '+usageLevel+'"></span>';
   return ''
-    + '<div class="topbar"><div class="user-badge">管理者</div><h1>管理画面</h1><button class="btn-link" data-action="logout">ログアウト</button></div>'
+    + '<div class="topbar"><div class="user-badge">管理者</div><h1>管理画面</h1><div class="topbar-right"><button class="btn-link" data-action="logout">ログアウト</button>'+helpButton()+'</div></div>'
     + '<div class="tabs">'
     + '<button class="tab '+(tab==='exams'?'active':'')+'" data-action="setAdminTab" data-tab="exams">模試管理</button>'
     + '<button class="tab '+(tab==='stats'?'active':'')+'" data-action="setAdminTab" data-tab="stats">統計</button>'
@@ -189,7 +190,7 @@ export function renderExamEdit(){
   var groupsHtml = (exam.groups||[]).map(function(g, gi){ return renderGroupEditor(g, gi); }).join('');
   var cgHtml = (exam.conditionalGroups||[]).map(function(cg, ci){ return renderCondGroupEditor(cg, ci); }).join('');
   return ''
-    + '<div class="topbar"><button class="btn-link" data-action="cancelEdit">← 戻る</button><h1>模試の編集</h1><button class="btn btn-primary" data-action="saveExam">保存</button></div>'
+    + '<div class="topbar"><button class="btn-link" data-action="cancelEdit">← 戻る</button><h1>模試の編集</h1><div class="topbar-right"><button class="btn btn-primary" data-action="saveExam">保存</button>'+helpButton()+'</div></div>'
     + '<label>模試名<input data-field="editingExam.name" value="'+esc(exam.name)+'" placeholder="例: 第1回 全統マーク模試・国語"></label>'
     + renderSubjectField(exam)
     + '<label>試験時間（分・任意）<input type="number" min="1" step="1" inputmode="numeric" data-field="editingExam.timeLimitMin" value="'+(exam.timeLimitMin==null ? '' : esc(exam.timeLimitMin))+'" placeholder="例: 80"></label>'
