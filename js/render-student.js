@@ -1,6 +1,6 @@
 import { helpButton } from "./help.js";
 import { orderedSectionAgg } from "./points.js";
-import { matchesFilter, matchesFilterWith, myAllSubs, renderFilterBar, state, trendFilteredSortedSubs } from "./state.js";
+import { LIST_PAGE_SIZE, matchesFilter, matchesFilterWith, myAllSubs, renderFilterBar, renderListPager, renderSortSelect, sortExams, state, trendFilteredSortedSubs } from "./state.js";
 import { getDrafts, getExams, getSubs } from "./store.js";
 import { examTimeLimitMsOf, examTimerElapsedMs, makeBlankExamTimer } from "./timer.js";
 import { choiceLabel, esc, formatDate, formatDuration, sheetFor, shortDate } from "./util.js";
@@ -8,7 +8,7 @@ import { choiceLabel, esc, formatDate, formatDuration, sheetFor, shortDate } fro
 // ---- render: login ----
 export function renderLogin(){
   return ''
-    + '<div class="login-hero"><div class="help-corner">'+helpButton()+'</div><h1>マークシート自動採点</h1><p class="sub">解いた答えを入力して、その場で自動採点します。</p></div>'
+    + '<div class="login-hero"><div class="help-corner">'+helpButton()+'</div><h1>マークシート自動採点</h1></div>'
     + '<label>ログインキー<input type="text" data-field="keyInput" value="'+esc(state.keyInput||'')+'" placeholder="キーを入力"></label>'
     + (state.error ? '<p class="error">'+esc(state.error)+'</p>' : '')
     + '<button class="btn btn-primary btn-block" data-action="doLogin">ログイン</button>'
@@ -44,49 +44,14 @@ export function renderStudentHome(){
     + (tab==='list' ? renderExamList() : tab==='past' ? renderPastResults() : renderTrendTab());
 }
 
-// 1ページに出す模試の件数（ここを変えるだけで変更できる）
-var EXAM_PAGE_SIZE = 10;
-
-// 模試IDは 'exam_<Date.now()の36進数>_<乱数>' の形。真ん中を数値にして「追加の新しさ」として使う
-function examCreatedAt(e){
-  var parts = String(e.id||'').split('_');
-  var t = parts.length>=3 ? parseInt(parts[1], 36) : NaN;
-  return isNaN(t) ? 0 : t;
-}
-
-// 年度が新しい順 → 追加が新しい順
-function sortExamsForList(list){
-  return list.slice().sort(function(a,b){
-    var ya = Number(a.year)||0, yb = Number(b.year)||0;
-    if(ya!==yb) return yb-ya;
-    return examCreatedAt(b)-examCreatedAt(a);
-  });
-}
-
 // 途中保存のある公開中の模試を「つづき」行として並べる。ないときは空文字
 function renderResumeRows(published){
   var drafts = getDrafts();
-  return sortExamsForList(published).filter(function(e){ return !!drafts[state.user.key+'__'+e.id]; }).map(function(e){
+  return sortExams(published, 'yearDesc').filter(function(e){ return !!drafts[state.user.key+'__'+e.id]; }).map(function(e){
     return '<div class="resume-row"><div class="resume-name"><span class="resume-label">つづき：</span>'+esc(e.name)+'</div>'
       + '<div class="resume-actions"><button class="btn btn-primary" data-action="openExam" data-eid="'+e.id+'">再開する</button>'
       + '<button class="btn-link danger" data-action="discardDraft" data-eid="'+e.id+'">破棄</button></div></div>';
   }).join('');
-}
-
-function renderExamPager(page, pages, total){
-  var nums = [];
-  for(var p=1; p<=pages; p++){
-    if(p===1 || p===pages || Math.abs(p-page)<=1) nums.push(p);
-    else if(nums[nums.length-1]!=='…') nums.push('…');
-  }
-  return '<div class="pager"><div class="pager-nav">'
-    + '<button class="pager-btn" data-action="setExamPage" data-page="'+(page-1)+'"'+(page<=1?' disabled':'')+'>前へ</button>'
-    + nums.map(function(n){
-        return n==='…' ? '<span class="pager-gap">…</span>'
-          : '<button class="pager-btn'+(n===page?' active':'')+'" data-action="setExamPage" data-page="'+n+'">'+n+'</button>';
-      }).join('')
-    + '<button class="pager-btn" data-action="setExamPage" data-page="'+(page+1)+'"'+(page>=pages?' disabled':'')+'>次へ</button>'
-    + '</div><div class="pager-info">全'+total+'件 '+page+'/'+pages+'ページ</div></div>';
 }
 
 function renderExamList(){
@@ -94,19 +59,26 @@ function renderExamList(){
   if(published.length===0) return '<p class="empty">現在受験できる模試はありません。</p>';
   return renderResumeRows(published)
     + renderFilterBar('exam', published.map(function(e){ return e.tags; }))
+    + '<div class="list-controls">'+renderSortSelect('exam')
+    + '<label class="check"><input type="checkbox" data-field="filters.exam.unattemptedOnly" data-rerender="true"'+(state.filters.exam.unattemptedOnly?' checked':'')+'>未受験のみ</label></div>'
     + '<div id="examListBody">'+renderExamListBody()+'</div>';
 }
 
 // 検索欄の入力中は、入力欄のフォーカスを保つため、この一覧部分だけを差し替える
 export function renderExamListBody(){
-  var all = sortExamsForList(getExams().filter(function(e){ return e.status==='published' && matchesFilter('exam', e.name, e.tags); }));
+  var mySubs = getSubs().filter(function(s){ return s.studentKey===state.user.key; });
+  var attempted = {};
+  mySubs.forEach(function(s){ attempted[s.examId] = true; });
+  var all = sortExams(getExams().filter(function(e){
+    return e.status==='published' && matchesFilter('exam', e.name, e.tags)
+      && (!state.filters.exam.unattemptedOnly || !attempted[e.id]);
+  }), state.filters.exam.sort);
   if(all.length===0) return '<p class="empty">条件に合う模試はありません。</p>';
-  var pages = Math.max(1, Math.ceil(all.length/EXAM_PAGE_SIZE));
+  var pages = Math.max(1, Math.ceil(all.length/LIST_PAGE_SIZE));
   var page = Math.min(Math.max(1, state.filters.exam.page||1), pages);
   state.filters.exam.page = page;
-  var exams = all.slice((page-1)*EXAM_PAGE_SIZE, page*EXAM_PAGE_SIZE);
+  var exams = all.slice((page-1)*LIST_PAGE_SIZE, page*LIST_PAGE_SIZE);
   var drafts = getDrafts();
-  var mySubs = getSubs().filter(function(s){ return s.studentKey===state.user.key; });
   return '<div class="exam-list">'+exams.map(function(e){
     var hasDraft = !!drafts[state.user.key+'__'+e.id];
     var count = mySubs.filter(function(s){ return s.examId===e.id; }).length;
@@ -119,7 +91,7 @@ export function renderExamListBody(){
       + (hasDraft ? '<span class="pill pill-warn">途中</span>' : '')
       + '</div>';
   }).join('')+'</div>'
-    + (pages>1 ? renderExamPager(page, pages, all.length) : '');
+    + (pages>1 ? renderListPager('exam', page, pages, all.length) : '');
 }
 
 function renderPastResults(){
@@ -159,7 +131,6 @@ function renderTrendTab(){
   if(mode==='dashboard') return switcher + renderDashboard();
   if(mode==='heatmap') return switcher + renderHeatmap();
   return switcher
-    + '<p class="hint">タイトル・タグで絞り込み、得点率・所要時間・大問別得点率の推移を表示します。</p>'
     + renderFilterBar('trend', myAllSubs().map(function(s){ return s.examTags; }))
     + '<label>表示するデータ<select data-field="trendMetric" data-rerender="true">'
     + '<option value="rate" '+(state.trendMetric==='rate'?'selected':'')+'>得点率</option>'
@@ -345,7 +316,7 @@ function heatSubs(){
 }
 
 function heatNoteText(){
-  return heatFilterIsEmpty() ? '模試を絞り込んでから「表示」を押してください（検索文字かタグのどちらかが必要です）。同じ入試形式の模試・過去問に絞ると比べやすくなります。'
+  return heatFilterIsEmpty() ? '模試を絞り込んでから「表示」を押してください（検索文字かタグのどちらかが必要です）。'
     : (heatIsStale() ? '絞り込み条件が変わりました。「表示」を押すと表が更新されます。' : '');
 }
 
@@ -362,8 +333,7 @@ export function refreshHeatControls(){
 }
 
 function renderHeatmap(){
-  var head = '<p class="hint">同じ入試形式の模試・過去問をタグで絞り込み、大問（第n問）ごとの得点率を色で比べます。</p>'
-    + renderFilterBar('heat', myAllSubs().map(function(s){ return s.examTags; })) + heatControlsHtml();
+  var head = renderFilterBar('heat', myAllSubs().map(function(s){ return s.examTags; })) + heatControlsHtml();
   if(!state.heat.applied) return head;
   var list = heatSubs();
   if(list.length===0) return head + '<p class="hint" style="margin-top:14px">該当する模試がありません。</p>';
@@ -669,7 +639,6 @@ export function renderExamResult(){
     + '</div>'
     + (exam && exam.explanationUrl ? '<a class="explanation-link" href="'+esc(exam.explanationUrl)+'" target="_blank" rel="noopener noreferrer">解説</a>' : '')
     + '<div class="export-box"><div class="export-title">結果を書き出す</div>'
-    + '<p class="hint" style="margin:4px 0 10px">問題のPDFと一緒にチャットAIへ貼り付けると、どこが弱いか・なぜ間違えたかを分析してもらえます。</p>'
     + '<div class="export-btns"><button class="btn btn-primary" data-action="copyResultForAi">分析依頼文つきでコピー</button>'
     + '<button class="btn btn-secondary" data-action="copyResultText">結果だけコピー</button></div>'
     + (state.exportShown && state.exportShown.sid===sub.id ? '<textarea readonly rows="8">'+esc(state.exportShown.text)+'</textarea>' : '')

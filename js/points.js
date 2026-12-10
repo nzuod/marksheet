@@ -117,7 +117,6 @@ export function renderPointsSummaryHtml(exam){
       + body
       + '<tr class="total"><td>総合点（満点）</td><td></td><td>'+sm.totalQ+'</td><td>'+sm.totalG+'</td><td>'+sm.totalC+'</td><td>'+sm.total+'</td></tr>'
       + '</tbody></table></div>' : '<p class="hint">大問を追加すると、ここに配点の内訳が表示されます。</p>')
-    + '<p class="hint" style="margin:8px 0 0">結果画面の満点・大問別の点数も、この内訳と同じ数え方で計算されます。「個別問題」は通常・複数回答の配点の合計です。</p>'
     + expHtml + warn;
 }
 

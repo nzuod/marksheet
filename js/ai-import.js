@@ -244,7 +244,7 @@ export function jsonToExam(raw){
 
 // 取り込み結果を、いま編集中の模試に重ねた「編集画面用の模試」にして返す（まだ適用はしない）
 export function buildImportCandidate(parsed, cur){
-  var curTags = (cur.tagsText||'').split(/[,、]/).map(function(t){ return t.trim(); }).filter(function(t){ return t!==''; });
+  var curTags = (cur.tagsText||'').split(/[,、\s]+/).map(function(t){ return t.trim(); }).filter(function(t){ return t!==''; });
   var base = {
     id: cur.id,
     name: (cur.name||'').trim(),
@@ -322,18 +322,18 @@ export function renderJsonImportBox(exam){
       .concat((rep.warnings||[]).map(function(w){ return '<div class="pts-warn">'+esc(w)+'</div>'; }));
     repHtml = '<div class="pts-box" style="margin:12px 0 0"><h3>読み込み結果</h3>'
       + (items.length ? items.join('') : '<div class="pts-ok">読み込みました。確認事項はありません</div>')
-      + '<p class="hint" style="margin:8px 0 0">この下の「配点の確認」で満点と大問別の配点も確認してください。直したい箇所は、下の編集欄でそのまま修正できます。</p>'
+      + '<p class="hint" style="margin:8px 0 0">この下の「配点の確認」で満点と大問別の配点も確認してください。直したい箇所は、下の見出しを開いて修正できます。</p>'
       + '<button class="btn-link" data-action="clearImportReport">この表示を閉じる</button></div>';
   }
   return ''
     + '<div class="bulk-paste-whole">'
     + '<h3 class="section-title">AIで作ったJSONから一括作成</h3>'
-    + '<p class="hint">スクショと下のプロンプトをAIに渡し、返ってきたJSONをここに貼り付けます。大問・問題・完全解答グループ・条件付き配点までまとめて読み込めます（今の大問・グループ・条件付き配点はすべて置き換わります）。模試名とタグは読み込まれないので、上の欄に入力してください。</p>'
+    + '<p class="hint">読み込むと、今の大問・グループ・条件付き配点はすべて置き換わります。</p>'
     + '<div class="row"><button class="btn btn-secondary" data-action="copyAiPrompt">プロンプトをコピー</button>'
     + '<button class="btn-link" data-action="togglePromptView">'+(exam.promptOpen ? 'プロンプトを隠す' : 'プロンプトを表示')+'</button></div>'
     + (exam.promptOpen ? '<textarea readonly rows="12">'+esc(buildAiPrompt(exam))+'</textarea>' : '')
     + '<label>AIが返したJSON<textarea rows="8" data-field="editingExam.jsonText" placeholder="{ &quot;sections&quot;: ... }">'+esc(exam.jsonText||'')+'</textarea></label>'
-    + '<label>想定満点（任意。入力すると「配点の確認」で照合します）<input type="number" data-field="editingExam.expectedTotal" value="'+(exam.expectedTotal==null ? '' : esc(exam.expectedTotal))+'" placeholder="例: 200"></label>'
+    + '<label>想定満点（任意）<input type="number" data-field="editingExam.expectedTotal" value="'+(exam.expectedTotal==null ? '' : esc(exam.expectedTotal))+'" placeholder="例: 200"></label>'
     + errs
     + '<button class="btn btn-primary btn-block" data-action="applyJsonImport">JSONを読み込む</button>'
     + repHtml

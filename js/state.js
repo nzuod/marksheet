@@ -46,6 +46,81 @@ export function renderFilterBar(scope, tagLists){
       + (open ? '<div class="tag-panel">'+chips+'</div>' : '')) : '');
 }
 
+// ---- 模試一覧の並び替え・ページ化（生徒側・管理側で共通） ----
+// 1ページに出す模試の件数（ここを変えるだけで変更できる）
+export var LIST_PAGE_SIZE = 10;
+
+export var EXAM_SORTS = [
+  { key:'yearDesc', label:'年度が新しい順' },
+  { key:'addedAsc', label:'追加が古い順' },
+  { key:'timeDesc', label:'制限時間が長い順' },
+  { key:'timeAsc', label:'制限時間が短い順' },
+  { key:'nameAsc', label:'名前順' }
+];
+
+// 模試IDは 'exam_<Date.now()の36進数>_<乱数>' の形。真ん中を数値にして「追加の新しさ」として使う
+export function examCreatedAt(e){
+  var parts = String(e.id||'').split('_');
+  var t = parts.length>=3 ? parseInt(parts[1], 36) : NaN;
+  return isNaN(t) ? 0 : t;
+}
+
+function byYearDesc(a,b){
+  var ya = Number(a.year)||0, yb = Number(b.year)||0;
+  if(ya!==yb) return yb-ya;
+  return examCreatedAt(b)-examCreatedAt(a);
+}
+
+export function sortExams(list, sortKey){
+  var arr = list.slice();
+  if(sortKey==='addedAsc'){
+    arr.sort(function(a,b){ return examCreatedAt(a)-examCreatedAt(b) || byYearDesc(a,b); });
+  } else if(sortKey==='timeDesc' || sortKey==='timeAsc'){
+    arr.sort(function(a,b){
+      var ta = a.timeLimitMin==null ? null : Number(a.timeLimitMin);
+      var tb = b.timeLimitMin==null ? null : Number(b.timeLimitMin);
+      // 制限時間未設定は、長い順では末尾、短い順では先頭
+      if(ta===null && tb===null) return byYearDesc(a,b);
+      if(ta===null) return sortKey==='timeDesc' ? 1 : -1;
+      if(tb===null) return sortKey==='timeDesc' ? -1 : 1;
+      if(ta!==tb) return sortKey==='timeDesc' ? tb-ta : ta-tb;
+      return byYearDesc(a,b);
+    });
+  } else if(sortKey==='nameAsc'){
+    arr.sort(function(a,b){
+      var c = String(a.name||'').localeCompare(String(b.name||''), 'ja');
+      return c!==0 ? c : byYearDesc(a,b);
+    });
+  } else {
+    arr.sort(byYearDesc);
+  }
+  return arr;
+}
+
+export function renderSortSelect(scope){
+  var cur = state.filters[scope].sort || 'yearDesc';
+  var options = EXAM_SORTS.map(function(o){
+    return '<option value="'+o.key+'"'+(o.key===cur?' selected':'')+'>'+o.label+'</option>';
+  }).join('');
+  return '<label class="sort-select">並び順<select data-field="filters.'+scope+'.sort" data-rerender="true">'+options+'</select></label>';
+}
+
+export function renderListPager(scope, page, pages, total){
+  var nums = [];
+  for(var p=1; p<=pages; p++){
+    if(p===1 || p===pages || Math.abs(p-page)<=1) nums.push(p);
+    else if(nums[nums.length-1]!=='…') nums.push('…');
+  }
+  return '<div class="pager"><div class="pager-nav">'
+    + '<button class="pager-btn" data-action="setListPage" data-scope="'+scope+'" data-page="'+(page-1)+'"'+(page<=1?' disabled':'')+'>前へ</button>'
+    + nums.map(function(n){
+        return n==='…' ? '<span class="pager-gap">…</span>'
+          : '<button class="pager-btn'+(n===page?' active':'')+'" data-action="setListPage" data-scope="'+scope+'" data-page="'+n+'">'+n+'</button>';
+      }).join('')
+    + '<button class="pager-btn" data-action="setListPage" data-scope="'+scope+'" data-page="'+(page+1)+'"'+(page>=pages?' disabled':'')+'>次へ</button>'
+    + '</div><div class="pager-info">全'+total+'件 '+page+'/'+pages+'ページ</div></div>';
+}
+
 // 自分の提出結果。模試名・タグは提出時のコピーではなく、今の模試の内容を優先して表示する
 // （管理者が模試のタグや名前を直すと、過去の結果・成績推移にもそのまま反映される）。
 // 模試が非公開・削除などで手元に無いときだけ、提出時に保存した値を使う。キャッシュは書き換えない。
@@ -85,7 +160,7 @@ export var state = {
   keyInput:'', recoverEmail:'', recoverResult:null, error:null,
   studentTab:'list', adminTab:'exams',
   currentExamId:null, currentAnswers:null, currentSubmission:null, resultOrigin:'list',
-  editingExam:null, adminStatsExamId:null, adminDeleteYear:null,
+  editingExam:null, adminDeleteYear:null,
   usageDau:'', usageOpens:3, usageAdminOpens:5,
   examTimer:null, examTimerExamId:null,
   trendMetric:'rate',
@@ -94,7 +169,8 @@ export var state = {
   heat:{ applied:null },
   // 検索・タグ絞り込みの状態。模試一覧／過去の結果／成績推移でそれぞれ別々に持つ
   filters:{
-    exam:{ text:'', tags:[], open:false, page:1 },
+    exam:{ text:'', tags:[], open:false, page:1, sort:'yearDesc', unattemptedOnly:false },
+    admin:{ text:'', tags:[], open:false, page:1, sort:'yearDesc', draftOnly:false },
     past:{ text:'', tags:[], open:false },
     trend:{ text:'', tags:[], open:false },
     dash:{ text:'', tags:[], open:false },

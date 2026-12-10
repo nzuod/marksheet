@@ -1,9 +1,9 @@
 import { helpButton } from "./help.js";
 import { renderJsonImportBox } from "./ai-import.js";
-import { allQuestionsOf, renderPointsBarText, renderPointsSummaryHtml } from "./points.js";
+import { renderPointsBarText, renderPointsSummaryHtml } from "./points.js";
 import { findQuestionByNo, parseNoList, parseValueList } from "./scoring.js";
-import { state } from "./state.js";
-import { getExams, getSubs } from "./store.js";
+import { LIST_PAGE_SIZE, matchesFilter, renderFilterBar, renderListPager, renderSortSelect, sortExams, state } from "./state.js";
+import { getExams } from "./store.js";
 import { renderAdminUsage, usageEstimate } from "./usage.js";
 import { SUBJECTS, choiceLabel, esc, gakunendoLabel, gakunendoYear, parseMark, sheetFor, uid } from "./util.js";
 
@@ -49,6 +49,79 @@ export function loadExamForEdit(exam){
   if(clone.timeLimitMin==null) clone.timeLimitMin = '';
   clone.wholeBulkText = '';
   return clone;
+}
+
+// ---- 編集画面の折りたたみと、未保存の判定 ----
+// 開いている項目は模試データとは別に覚える（保存内容にも「変更」判定にも含めない）。
+// 編集の開始やJSON取り込みでは項目が新しく作られるので、自然に全部閉じた状態になる。
+var openItems = new WeakSet();
+var editBaseline = '';
+
+// 保存されない画面上の状態（想定満点・プロンプト表示・取り込み結果）を除いて、編集内容を文字列にする。
+// 一度入力して消した欄（''）と未入力（null）、数値と数字の文字列は同じとみなす
+function editSnapshot(exam){
+  var skip = { expectedTotal:true, promptOpen:true, importErrors:true, importReport:true };
+  return JSON.stringify(exam, function(k, v){
+    if(skip[k] || v==='' || v===null) return undefined;
+    return typeof v==='number' ? String(v) : v;
+  });
+}
+
+export function startEditing(exam){
+  var editing = loadExamForEdit(exam);
+  editBaseline = editSnapshot(editing);
+  return editing;
+}
+
+export function hasUnsavedEdits(){
+  return !!state.editingExam && editSnapshot(state.editingExam)!==editBaseline;
+}
+
+function foldItems(kind){
+  var ex = state.editingExam;
+  return (kind==='sec' ? ex.sections : kind==='grp' ? ex.groups : ex.conditionalGroups) || [];
+}
+
+export function openFold(item){ openItems.add(item); }
+
+export function toggleFold(kind, i){
+  var item = foldItems(kind)[i];
+  if(!item) return;
+  if(openItems.has(item)) openItems.delete(item); else openItems.add(item);
+}
+
+function foldLabel(kind, item, i){
+  if(kind==='sec') return ((item.title||'').trim() || ('第'+(i+1)+'問'))+'（'+(item.questions||[]).length+'問）';
+  if(kind==='grp'){
+    var gid = (item.groupId||'').trim(), n = 0;
+    (state.editingExam.sections||[]).forEach(function(sec){
+      (sec.questions||[]).forEach(function(q){ if(gid && q.type==='complete' && (q.groupId||'').trim()===gid) n++; });
+    });
+    return (gid ? 'グループ '+gid : 'グループ（ID未入力）')+'（'+n+'問）';
+  }
+  var name = (item.label||'').trim();
+  return '条件付き配点グループ'+(i+1)+(name ? '：'+name : '')+'（'+(Number(item.points)||0)+'点）';
+}
+
+// 見出し1行。開いているときだけ中身（bodyHtml）を描画する
+function renderFold(cls, kind, item, i, bodyHtml){
+  var open = openItems.has(item);
+  return '<div class="'+cls+' fold">'
+    + '<button type="button" class="fold-head" data-action="toggleFold" data-kind="'+kind+'" data-i="'+i+'" aria-expanded="'+open+'">'
+    + '<span data-fold-label="'+kind+'-'+i+'">'+esc(foldLabel(kind, item, i))+'</span><span class="fold-arrow">'+(open?'▼':'▶')+'</span></button>'
+    + (open ? '<div class="fold-body">'+bodyHtml()+'</div>' : '')
+    + '</div>';
+}
+
+// 入力中は再描画しないので、見出しの文字だけを書き換える
+export function updateFoldLabels(){
+  if(!state.editingExam || state.screen!=='examEdit') return;
+  ['sec','grp','cg'].forEach(function(kind){
+    foldItems(kind).forEach(function(item, i){
+      var el = document.querySelector('[data-fold-label="'+kind+'-'+i+'"]');
+      if(el) el.textContent = foldLabel(kind, item, i);
+    });
+  });
 }
 
 export function parseWholeBulkRows(text){
@@ -102,18 +175,34 @@ export function renderAdminHome(){
     + '<div class="topbar"><div class="user-badge">管理者</div><h1>管理画面</h1><div class="topbar-right"><button class="btn-link" data-action="logout">ログアウト</button>'+helpButton()+'</div></div>'
     + '<div class="tabs">'
     + '<button class="tab '+(tab==='exams'?'active':'')+'" data-action="setAdminTab" data-tab="exams">模試管理</button>'
-    + '<button class="tab '+(tab==='stats'?'active':'')+'" data-action="setAdminTab" data-tab="stats">統計</button>'
     + '<button class="tab '+(tab==='delete'?'active':'')+'" data-action="setAdminTab" data-tab="delete">データ管理'+usageDot+'</button>'
     + '</div>'
-    + (tab==='exams' ? renderAdminExamList() : tab==='stats' ? renderAdminStats() : renderAdminData());
+    + (tab==='exams' ? renderAdminExamList() : renderAdminData());
 }
 
 function renderAdminExamList(){
   var exams = getExams();
+  return '<button class="btn btn-primary" data-action="newExam">＋ 新規模試を作成</button>'
+    + renderFilterBar('admin', exams.map(function(e){ return e.tags; }))
+    + '<div class="list-controls">'+renderSortSelect('admin')
+    + '<label class="check"><input type="checkbox" data-field="filters.admin.draftOnly" data-rerender="true"'+(state.filters.admin.draftOnly?' checked':'')+'>下書きのみ</label></div>'
+    + '<div id="adminListBody">'+renderAdminListBody()+'</div>';
+}
+
+// 検索欄の入力中は、入力欄のフォーカスを保つため、この一覧部分だけを差し替える
+export function renderAdminListBody(){
+  var exams = getExams();
+  if(exams.length===0) return '<p class="empty">まだ模試が登録されていません。</p>';
   var statusLabel = {draft:'下書き', published:'公開', hidden:'非公開'};
-  var listHtml = exams.length===0
-    ? '<p class="empty">まだ模試が登録されていません。</p>'
-    : exams.map(function(e){
+  var all = sortExams(exams.filter(function(e){
+    return matchesFilter('admin', e.name, e.tags)
+      && (!state.filters.admin.draftOnly || e.status==='draft');
+  }), state.filters.admin.sort);
+  if(all.length===0) return '<p class="empty">条件に合う模試はありません。</p>';
+  var pages = Math.max(1, Math.ceil(all.length/LIST_PAGE_SIZE));
+  var page = Math.min(Math.max(1, state.filters.admin.page||1), pages);
+  state.filters.admin.page = page;
+  var listHtml = all.slice((page-1)*LIST_PAGE_SIZE, page*LIST_PAGE_SIZE).map(function(e){
       var tagsHtml = (e.tags||[]).map(function(t){ return '<span class="tag-chip">'+esc(t)+'</span>'; }).join('');
       return '<div class="exam-item admin">'
         + '<div class="exam-item-main"><div class="exam-item-name">'+esc(e.name)+' <span class="pill pill-'+e.status+'">'+statusLabel[e.status]+'</span></div>'
@@ -126,47 +215,8 @@ function renderAdminExamList(){
         + '<button class="btn-link danger" data-action="deleteExam" data-eid="'+e.id+'">削除</button>'
         + '</div></div>';
     }).join('');
-  return '<button class="btn btn-primary" data-action="newExam">＋ 新規模試を作成</button><div class="exam-list admin">'+listHtml+'</div>';
-}
-
-function renderAdminStats(){
-  var exams = getExams();
-  if(exams.length===0) return '<p class="empty">模試が登録されていません。</p>';
-  var examId = state.adminStatsExamId || exams[0].id;
-  var options = exams.map(function(e){ return '<option value="'+e.id+'" '+(e.id===examId?'selected':'')+'>'+esc(e.name)+'</option>'; }).join('');
-  var exam = exams.filter(function(e){ return e.id===examId; })[0];
-  var subs = getSubs().filter(function(s){ return s.examId===examId; });
-  var qs = allQuestionsOf(exam);
-  var groupSeen = {};
-  var rows = [];
-  qs.forEach(function(q){
-    var label, key;
-    if(q.type==='complete'){
-      if(groupSeen[q.groupId]) return;
-      groupSeen[q.groupId] = true;
-      label = 'グループ: '+q.groupId;
-      key = q.id;
-    } else {
-      label = '問'+q.no;
-      key = q.id;
-    }
-    var correct=0, incorrect=0, blank=0;
-    subs.forEach(function(s){
-      var r = s.perQuestion[key];
-      if(!r) return;
-      if(r.correct===true) correct++; else if(r.correct===false) incorrect++; else blank++;
-    });
-    rows.push({label:label, correct:correct, incorrect:incorrect, blank:blank, n:subs.length});
-  });
-  var rowsHtml = rows.map(function(r){
-    var n = r.n||0;
-    function pct(v){ return n>0 ? Math.round(v/n*1000)/10 : 0; }
-    return '<div class="stat-row"><span class="stat-label">'+esc(r.label)+'</span><span>正解 '+pct(r.correct)+'%</span><span>不正解 '+pct(r.incorrect)+'%</span><span>未回答 '+pct(r.blank)+'%</span></div>';
-  }).join('');
-  return ''
-    + '<label>模試を選択<select data-field="adminStatsExamId" data-rerender="true">'+options+'</select></label>'
-    + '<p class="hint">提出件数: '+subs.length+'件（選択肢ごとの回答内訳は表示しません）</p>'
-    + '<div class="stat-table">'+(rowsHtml || '<p class="empty">まだ提出データがありません。</p>')+'</div>';
+  return '<div class="exam-list admin">'+listHtml+'</div>'
+    + (pages>1 ? renderListPager('admin', page, pages, all.length) : '');
 }
 
 function renderAdminDelete(){
@@ -194,12 +244,10 @@ export function renderExamEdit(){
     + '<label>模試名<input data-field="editingExam.name" value="'+esc(exam.name)+'" placeholder="例: 第1回 全統マーク模試・国語"></label>'
     + renderSubjectField(exam)
     + '<label>試験時間（分・任意）<input type="number" min="1" step="1" inputmode="numeric" data-field="editingExam.timeLimitMin" value="'+(exam.timeLimitMin==null ? '' : esc(exam.timeLimitMin))+'" placeholder="例: 80"></label>'
-    + '<p class="hint">入力すると、解答画面に「経過」と並んで「残り」が表示され、時間になると自動で採点されます（一時停止中はどちらも止まります）。空欄ならカウントアップのみです。</p>'
-    + '<label>タグ（成績推移で絞り込みに使います）<input type="text" data-field="editingExam.tagsText" value="'+esc(exam.tagsText||'')+'" placeholder="例: 第2回, 国語, リスニング"></label>'
-    + '<p class="hint">タグはカンマまたは読点で区切ります。生徒が提出した結果にもこのタグが引き継がれます。</p>'
-    + '<p class="hint">学年度: '+esc(gakunendoLabel(exam.year))+'（作成日から自動判定・変更不可。管理画面の「データ管理」タブで学年度ごとまとめて削除できます）</p>'
-    + '<label>問題URL（任意。入力すると解答画面に「問題」というリンクが表示されます）<input type="text" data-field="editingExam.problemUrl" value="'+esc(exam.problemUrl||'')+'" placeholder="例: https://example.com/mondai"></label>'
-    + '<label>解説URL（任意。入力すると結果画面に「解説」というリンクが表示されます）<input type="text" data-field="editingExam.explanationUrl" value="'+esc(exam.explanationUrl||'')+'" placeholder="例: https://example.com/kaisetsu"></label>'
+    + '<label>タグ<input type="text" data-field="editingExam.tagsText" value="'+esc(exam.tagsText||'')+'" placeholder="例: 第2回 国語 リスニング"></label>'
+    + '<p class="hint">学年度: '+esc(gakunendoLabel(exam.year))+'</p>'
+    + '<label>問題URL（任意）<input type="text" data-field="editingExam.problemUrl" value="'+esc(exam.problemUrl||'')+'" placeholder="例: https://example.com/mondai"></label>'
+    + '<label>解説URL（任意）<input type="text" data-field="editingExam.explanationUrl" value="'+esc(exam.explanationUrl||'')+'" placeholder="例: https://example.com/kaisetsu"></label>'
     
     + renderJsonImportBox(exam)
     + '<div class="pts-box" id="pointsSummary">'+renderPointsSummaryHtml(exam)+'</div>'
@@ -208,15 +256,9 @@ export function renderExamEdit(){
     + sectionsHtml
     + '<button class="btn btn-secondary" data-action="addSection">＋ 大問を追加</button>'
     + '<h2>完全解答グループ</h2>'
-    + '<p class="hint">「完全解答」タイプの問題は、ここでグループIDごとに採点方法を設定してください。<br>'
-    + '「順不同の組み合わせ」モードでは正解の組み合わせを登録します（並び順は問いません。例: 2,6 と登録すれば 6,2 と答えても正解、4,6,9 と登録すればその並び替えもすべて正解になります）。<br>'
-    + '「全問正解でまとめて配点」モードでは、各問題は自分自身の正解を持ち（問題側の「正解」欄に入力）、グループ内の全問に正解した場合だけ、このグループの配点がまとめて加算されます（部分点なし。例: 問21〜24を同じグループIDにして配点4にすれば、4問すべて正解したときだけ4点）。</p>'
     + groupsHtml
     + '<button class="btn btn-secondary" data-action="addGroup">＋ グループを追加</button>'
     + '<h2>条件付き配点グループ</h2>'
-    + '<p class="hint">各問の個別配点とは別に、条件を満たしたときだけ合計点・満点へ加算されるボーナス配点です（上の完全解答グループと同様、対象問題自体の採点には影響しません）。対象問題は「問題番号」の文字列一致で指定します。<br>'
-    + '<b>AND条件</b>: 対象の問題ごとに許容する解答値を指定し、全問が許容値に入ったときだけ加点します。<br>'
-    + '<b>トリガー分岐</b>: トリガー問題の解答値ごとに、判定する対象問題と許容値が切り替わります。トリガーの値に合う分岐がなければ加点なしです。</p>'
     + cgHtml
     + '<button class="btn btn-secondary" data-action="addCondGroup">＋ 条件付き配点グループを追加</button>'
     + '<div class="pts-bar" id="ptsBar">'+esc(renderPointsBarText(exam))+'</div>';
@@ -232,6 +274,7 @@ function renderSubjectField(exam){
 }
 
 function renderCondGroupEditor(cg, ci){
+  return renderFold('group-editor', 'cg', cg, ci, function(){
   var base = 'editingExam.conditionalGroups.'+ci;
   var isBranch = cg.mode==='branch';
   var body;
@@ -241,11 +284,9 @@ function renderCondGroupEditor(cg, ci){
         + '<input type="text" placeholder="許容値 例: 1,4" data-field="'+base+'.andTargets.'+ti+'.allowedText" value="'+esc(t.allowedText)+'">'
         + '<button class="btn-link danger" data-action="removeCondTarget" data-ci="'+ci+'" data-ti="'+ti+'">×</button></div>';
     }).join('');
-    body = '<p class="hint">対象問題と、その問題で許容する解答値（カンマ区切り）を指定します。1問でも許容値の外、または未回答なら加点されません（未回答を含む場合は結果画面で「―」表示）。</p>'
-      + '<div class="cg-sub">' + rows
+    body = '<div class="cg-sub">' + rows
       + '<button class="btn-link" data-action="addCondTarget" data-ci="'+ci+'">＋ 対象問題を追加</button></div>'
-      + '<label class="check"><input type="checkbox" data-field="'+base+'.allowDuplicates" '+(cg.allowDuplicates?'checked':'')+'>同じ値の重複を許可する</label>'
-      + '<p class="hint">オフの場合、許容値の集合が同じ問題どうし（例: 問21と問22がどちらも {1,4}）が同じ値を選ぶと不可になります。許容値が異なる問題（例: {4} の問23）とは重複しても構いません。</p>';
+      + '<label class="check"><input type="checkbox" data-field="'+base+'.allowDuplicates" '+(cg.allowDuplicates?'checked':'')+'>同じ値の重複を許可する</label>';
   } else {
     var brs = (cg.branches||[]).map(function(b, bi){
       return '<div class="cg-sub">'
@@ -258,18 +299,14 @@ function renderCondGroupEditor(cg, ci){
     }).join('');
     body = '<div class="row"><label style="flex:1;margin:0">トリガー問題番号<input type="text" data-field="'+base+'.triggerNo" value="'+esc(cg.triggerNo)+'" placeholder="例: 28"></label></div>'
       + '<label>判定方法<select data-field="'+base+'.matchMode" data-rerender="true">'
-      + '<option value="multi" '+(cg.matchMode!=='complete'?'selected':'')+'>複数回答式（各問が許容値のいずれか・同じ値の重複不可）</option>'
-      + '<option value="complete" '+(cg.matchMode==='complete'?'selected':'')+'>完全解答式（対象問題の解答が順不同で許容値と過不足なく一致）</option>'
+      + '<option value="multi" '+(cg.matchMode!=='complete'?'selected':'')+'>複数回答式</option>'
+      + '<option value="complete" '+(cg.matchMode==='complete'?'selected':'')+'>完全解答式</option>'
       + '</select></label>'
-      + '<p class="hint">'+(cg.matchMode==='complete'
-          ? '許容値の個数は対象問題の数と同じにしてください（例: 対象2問・許容値 1,3 → 2問で1と3を1つずつ使えば正解）。'
-          : '例: 対象2問・許容値 1,3 → 各問が1か3のどちらかで、2問が同じ値でなければ正解。対象1問・許容値1個なら「その問題の答え＝許容値」という意味になります。')+'</p>'
       + brs
       + '<button class="btn-link" data-action="addCondBranch" data-ci="'+ci+'">＋ 分岐を追加</button>';
   }
   return ''
-    + '<div class="group-editor">'
-    + '<div class="row"><input data-field="'+base+'.label" value="'+esc(cg.label||'')+'" placeholder="名称（任意。結果画面に表示）">'
+    + '<div class="row"><input data-field="'+base+'.label" value="'+esc(cg.label||'')+'" placeholder="名称（任意）">'
     + '<input type="number" style="width:6em" data-field="'+base+'.points" value="'+(cg.points==null?'':cg.points)+'" placeholder="配点">'
     + '<button class="btn-link danger" data-action="removeCondGroup" data-ci="'+ci+'">削除</button></div>'
     + '<label>配点を計上する大問<select data-field="'+base+'.sectionId" data-rerender="true">'
@@ -282,14 +319,14 @@ function renderCondGroupEditor(cg, ci){
     + '<option value="and" '+(!isBranch?'selected':'')+'>AND条件（分岐なし）</option>'
     + '<option value="branch" '+(isBranch?'selected':'')+'>トリガー問題による分岐</option>'
     + '</select></label>'
-    + body
-    + '</div>';
+    + body;
+  });
 }
 
 function renderWholeBulkBox(exam){
   return ''
     + '<div class="bulk-paste-whole">'
-    + '<label>大問名もまとめて一括作成（「大問名・番号・解答・配点・選択肢数」の5列。表計算ソフトからのコピペでOK。選択肢数の列は空欄でも構いません（空欄は教科のマーク欄をすべて使用）。反映すると今登録されているすべての大問が置き換わります）'
+    + '<label>大問名もまとめて一括作成（大問名・番号・解答・配点・選択肢数の5列。反映すると今の大問はすべて置き換わります）'
     + '<textarea rows="6" data-field="editingExam.wholeBulkText" placeholder="第1問\t1\t1\t4\t4\n第1問\t2\t2\t4\t4\n第2問\t9\t2\t3\t5">'+esc(exam.wholeBulkText||'')+'</textarea>'
     + '</label>'
     + '<button class="btn btn-secondary" data-action="applyWholeBulk">大問ごとまとめて作成</button>'
@@ -297,22 +334,21 @@ function renderWholeBulkBox(exam){
 }
 
 function renderSectionEditor(sec, si, groups){
+  return renderFold('section-editor', 'sec', sec, si, function(){
   var rows = (sec.questions||[]).map(function(q, qi){ return renderQuestionRow(si, q, qi, groups); }).join('');
   return ''
-    + '<div class="section-editor">'
     + '<div class="row"><input data-field="editingExam.sections.'+si+'.title" value="'+esc(sec.title)+'" placeholder="大問タイトル 例: 第1問">'
     + '<button class="btn-link danger" data-action="removeSection" data-si="'+si+'">削除</button></div>'
-    + '<p class="hint">複数回答にグループIDを設定すると、同じグループ内で同じ選択肢を2回正解として使うことはできなくなります（未設定ならこれまでどおり1問ずつ独立して採点します）。</p>'
     + '<div class="table-scroll"><table class="q-table"><thead><tr><th>番号</th><th>選択肢数（空欄=全部）</th><th>種別</th><th>正解/候補/グループID</th><th>配点</th><th></th></tr></thead>'
     + '<tbody>'+rows+'</tbody></table></div>'
     + '<button class="btn btn-secondary" data-action="addQuestion" data-si="'+si+'">＋ 問題を追加</button>'
     + '<div class="bulk-paste">'
-    + '<label>解答をまとめて貼り付け（1行に「番号　解答　配点」。表計算ソフトからのコピペにも対応。反映するとこの大問の問題リスト全体が置き換わります）'
+    + '<label>解答をまとめて貼り付け（1行に「番号　解答　配点」。反映するとこの大問の問題はすべて置き換わります）'
     + '<textarea rows="4" data-field="editingExam.sections.'+si+'.bulkText" placeholder="1\t1\t4\n2\t2\t4\n3\t4\t3">'+esc(sec.bulkText||'')+'</textarea>'
     + '</label>'
     + '<button class="btn btn-secondary" data-action="applyBulk" data-si="'+si+'">この大問に反映</button>'
-    + '</div>'
     + '</div>';
+  });
 }
 
 function renderQuestionRow(si, q, qi, groups){
@@ -347,11 +383,10 @@ function renderQuestionRow(si, q, qi, groups){
 }
 
 function renderGroupEditor(g, gi){
+  return renderFold('group-editor', 'grp', g, gi, function(){
   var mode = g.mode==='individual' ? 'individual' : 'combo';
-  var bodyHtml;
-  if(mode==='individual'){
-    bodyHtml = '<p class="hint">このグループIDを設定した各問題の「正解」欄に、その問題自身の正解番号を入力してください。グループ内の全問に正解した場合だけ、上の配点が加算されます（部分点なし）。</p>';
-  } else {
+  var bodyHtml = '';
+  if(mode!=='individual'){
     var combos = (g.combosText||[]).map(function(c, ci){
       return '<div class="row"><input type="text" data-field="editingExam.groups.'+gi+'.combosText.'+ci+'" value="'+esc(c)+'" placeholder="例: 1,4">'
         + '<button class="btn-link danger" data-action="removeCombo" data-gi="'+gi+'" data-ci="'+ci+'">×</button></div>';
@@ -360,7 +395,6 @@ function renderGroupEditor(g, gi){
       + '<button class="btn-link" data-action="addCombo" data-gi="'+gi+'">＋ 正解パターンを追加</button>';
   }
   return ''
-    + '<div class="group-editor">'
     + '<div class="row"><input data-field="editingExam.groups.'+gi+'.groupId" value="'+esc(g.groupId)+'" placeholder="グループID">'
     + '<input type="number" style="width:6em" data-field="editingExam.groups.'+gi+'.points" value="'+g.points+'" placeholder="配点">'
     + '<button class="btn-link danger" data-action="removeGroup" data-gi="'+gi+'">削除</button></div>'
@@ -368,8 +402,8 @@ function renderGroupEditor(g, gi){
     + '<option value="combo" '+(mode==='combo'?'selected':'')+'>順不同の組み合わせが一致すれば正解</option>'
     + '<option value="individual" '+(mode==='individual'?'selected':'')+'>各問が個別の正解を持ち、全問正解でまとめて配点</option>'
     + '</select></label>'
-    + bodyHtml
-    + '</div>';
+    + bodyHtml;
+  });
 }
 
 // 保存用の模試データを組み立てて検証する。戻り値: { exam } または { error }
@@ -386,7 +420,7 @@ export function buildFinalExam(src){
     id: src.id,
     name: src.name.trim(),
     subject: (src.subject||'').trim(),
-    tags: (src.tagsText||'').split(/[,、]/).map(function(t){ return t.trim(); }).filter(function(t){ return t!==''; }),
+    tags: (src.tagsText||'').split(/[,、\s]+/).map(function(t){ return t.trim(); }).filter(function(t){ return t!==''; }),
     problemUrl: (src.problemUrl||'').trim(),
     explanationUrl: (src.explanationUrl||'').trim(),
     timeLimitMin: timeLimitMin,

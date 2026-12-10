@@ -57,7 +57,7 @@ export function stopAllSubscriptions(){
   synced = { exams:{}, subs:{}, drafts:{} };
 }
 
-// 管理者: 模試は全件、提出結果は全件購読する（統計画面のため）。下書きは生徒のプライバシーに配慮し購読しない。
+// 管理者: 模試は全件、提出結果は全件購読する（データ管理・使用量表示のため）。下書きは生徒のプライバシーに配慮し購読しない。
 export function subscribeAdminData(){
   stopAllSubscriptions();
   unsubscribers.push(onSnapshot(collection(db,'exams'), function(snap){

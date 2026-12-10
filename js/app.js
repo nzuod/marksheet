@@ -4,7 +4,7 @@ import { auth } from "./firebase.js";
 import { buildAiPrompt, buildImportCandidate, extractJsonText, jsonToExam } from "./ai-import.js";
 import { exportResult } from "./export.js";
 import { allQuestionsOf, computePointsSummary, updatePointsSummary } from "./points.js";
-import { buildFinalExam, loadExamForEdit, makeBlankExam, parseBulkRows, parseWholeBulkRows, renderAdminHome, renderExamEdit } from "./render-admin.js";
+import { buildFinalExam, hasUnsavedEdits, makeBlankExam, openFold, parseBulkRows, parseWholeBulkRows, renderAdminHome, renderAdminListBody, renderExamEdit, startEditing, toggleFold, updateFoldLabels } from "./render-admin.js";
 import { dashFilterIsEmpty, drawTrendChart, heatFilterIsEmpty, refreshDashControls, refreshHeatControls, renderAnswerScreen, renderExamListBody, renderExamResult, renderKeyRecover, renderLogin, renderPastListBody, renderStudentHome } from "./render-student.js";
 import { gradeExam } from "./scoring.js";
 import { openConfirm, renderModal, setDeep, setState, showToast, state } from "./state.js";
@@ -235,13 +235,18 @@ var handlers = {
       render();
     }});
   },
-  newExam: function(){ setState({screen:'examEdit', editingExam: loadExamForEdit(makeBlankExam())}); },
+  newExam: function(){ setState({screen:'examEdit', editingExam: startEditing(makeBlankExam())}); },
   editExam: function(el){
     var exam = getExams().filter(function(e){ return e.id===el.dataset.eid; })[0];
     if(!exam) return;
-    setState({screen:'examEdit', editingExam: loadExamForEdit(exam)});
+    setState({screen:'examEdit', editingExam: startEditing(exam)});
   },
-  cancelEdit: function(){ setState({screen:'adminHome', adminTab:'exams', editingExam:null}); },
+  cancelEdit: function(){
+    function leave(){ setState({screen:'adminHome', adminTab:'exams', editingExam:null}); }
+    if(!hasUnsavedEdits()){ leave(); return; }
+    openConfirm({ message:'保存していない変更があります。破棄して戻りますか？', danger:true, confirmLabel:'破棄して戻る', onConfirm:leave });
+  },
+  toggleFold: function(el){ toggleFold(el.dataset.kind, Number(el.dataset.i)); render(); },
   cycleStatus: function(el){
     var exams = getExams();
     var ex = exams.filter(function(e){ return e.id===el.dataset.eid; })[0];
@@ -260,7 +265,12 @@ var handlers = {
       render();
     }});
   },
-  addSection: function(){ state.editingExam.sections.push({id:uid('sec'), title:'', questions:[], bulkText:''}); render(); },
+  addSection: function(){
+    var sec = {id:uid('sec'), title:'', questions:[], bulkText:''};
+    state.editingExam.sections.push(sec);
+    openFold(sec);
+    render();
+  },
   removeSection: function(el){ state.editingExam.sections.splice(Number(el.dataset.si),1); render(); },
   addQuestion: function(el){
     var si = Number(el.dataset.si);
@@ -275,7 +285,9 @@ var handlers = {
   },
   addGroup: function(){
     state.editingExam.groups = state.editingExam.groups || [];
-    state.editingExam.groups.push({groupId:'', points:0, mode:'combo', combosText:['']});
+    var g = {groupId:'', points:0, mode:'combo', combosText:['']};
+    state.editingExam.groups.push(g);
+    openFold(g);
     render();
   },
   removeGroup: function(el){ state.editingExam.groups.splice(Number(el.dataset.gi),1); render(); },
@@ -287,11 +299,13 @@ var handlers = {
   },
   addCondGroup: function(){
     state.editingExam.conditionalGroups = state.editingExam.conditionalGroups || [];
-    state.editingExam.conditionalGroups.push({
+    var cg = {
       id:uid('cg'), label:'', sectionId:'', mode:'and', points:0, allowDuplicates:false,
       andTargets:[{no:'', allowedText:''}],
       triggerNo:'', matchMode:'multi', branches:[{whenText:'', targetsText:'', allowedText:''}]
-    });
+    };
+    state.editingExam.conditionalGroups.push(cg);
+    openFold(cg);
     render();
   },
   removeCondGroup: function(el){ state.editingExam.conditionalGroups.splice(Number(el.dataset.ci),1); render(); },
@@ -454,11 +468,13 @@ var handlers = {
     var i = cur.indexOf(tag);
     if(i===-1) cur.push(tag); else cur.splice(i,1);
     f.tags = cur;
-    if(el.dataset.scope==='exam') f.page = 1;
+    if('page' in f) f.page = 1;
     render();
   },
-  setExamPage: function(el){
-    state.filters.exam.page = Number(el.dataset.page)||1;
+  setListPage: function(el){
+    var f = state.filters[el.dataset.scope];
+    if(!f) return;
+    f.page = Number(el.dataset.page)||1;
     render();
     window.scrollTo(0,0);
   },
@@ -477,7 +493,7 @@ var handlers = {
     var f = state.filters[el.dataset.scope];
     if(!f) return;
     f.tags = [];
-    if(el.dataset.scope==='exam') f.page = 1;
+    if('page' in f) f.page = 1;
     render();
   },
   closeModal: function(){ setState({modal:null}); },
@@ -510,6 +526,7 @@ function onFieldChange(e){
 appEl.addEventListener('input', function(e){
   onFieldChange(e);
   updatePointsSummary();
+  updateFoldLabels();
   var el = e.target.closest('[data-field]');
   // 検索欄の入力中は、フォーカスを保つため、一覧やグラフの部分だけを更新する
   if(el && el.dataset.filterInput && state.user){
@@ -518,9 +535,11 @@ appEl.addEventListener('input', function(e){
     else if(scope==='dash'){ refreshDashControls(); }
     else if(scope==='heat'){ refreshHeatControls(); }
     else {
-      if(scope==='exam') state.filters.exam.page = 1;
-      var body = document.getElementById(scope==='past' ? 'pastListBody' : 'examListBody');
-      if(body) body.innerHTML = scope==='past' ? renderPastListBody() : renderExamListBody();
+      var f2 = state.filters[scope];
+      if(f2 && 'page' in f2) f2.page = 1;
+      var bodyId = scope==='past' ? 'pastListBody' : scope==='admin' ? 'adminListBody' : 'examListBody';
+      var body = document.getElementById(bodyId);
+      if(body) body.innerHTML = scope==='past' ? renderPastListBody() : scope==='admin' ? renderAdminListBody() : renderExamListBody();
     }
   }
 });
@@ -528,8 +547,14 @@ appEl.addEventListener('input', function(e){
 appEl.addEventListener('change', function(e){
   onFieldChange(e);
   updatePointsSummary();
+  updateFoldLabels();
   var el = e.target.closest('[data-field][data-rerender="true"]');
-  if(el) render();
+  if(el){
+    // 並び順・チェックの変更では1ページ目に戻す
+    var m = /^filters\.(exam|admin)\.(sort|draftOnly|unattemptedOnly)$/.exec(el.dataset.field||'');
+    if(m) state.filters[m[1]].page = 1;
+    render();
+  }
 });
 
 render();
