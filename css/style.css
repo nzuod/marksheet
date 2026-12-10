@@ -275,3 +275,20 @@ label.check input{ width:auto; margin:0; }
 .help-list li{ margin-bottom:6px; }
 .help-links{ border-top:1px solid var(--line); padding-top:10px; font-size:0.8rem; color:var(--ink-soft); display:flex; flex-wrap:wrap; gap:2px 12px; align-items:center; }
 .help-links .btn-link{ font-size:0.8rem; padding:4px 0; }
+
+.list-controls{ display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin:4px 0 8px; }
+.list-controls label.check{ margin:0; }
+.sort-select{ display:flex; align-items:center; gap:8px; }
+.sort-select select{ width:auto; margin:0; }
+
+/* ---- 第2弾：編集画面の折りたたみ ---- */
+.fold{ padding:0; margin-bottom:8px; }
+.fold-head{ display:flex; align-items:center; gap:8px; width:100%; padding:13px 14px; background:none; border:none; border-radius:var(--radius-m); color:var(--ink); font-family:var(--font-display); font-size:0.95rem; font-weight:700; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.fold-arrow{ color:var(--ink-soft); font-size:0.75rem; flex-shrink:0; }
+.fold-body{ padding:2px 14px 14px; }
+.fold-body .row .btn-link{ white-space:nowrap; flex-shrink:0; }
+
+/* ---- 第2弾：ヘルプの小見出し（長い本文でも「閉じる」を下に固定） ---- */
+.help-modal h3{ font-family:var(--font-display); font-size:0.92rem; margin:14px 0 6px; }
+.help-modal .modal-actions{ position:sticky; bottom:-22px; margin:6px 0 -22px; padding:12px 0 22px; background:var(--surface-2); }
+.export-box .export-btns{ margin-top:10px; }
