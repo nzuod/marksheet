@@ -6,19 +6,19 @@
 | ファイル | 役割 | こういう変更のとき触る |
 |---|---|---|
 | index.html | 骨組み、フォント・各ファイルの読み込み ※実物確認済み（18行、style.cssとフォント Zen Maru Gothic／Zen Kaku Gothic New、入口は js/app.js を module 読み込み） | 読み込むファイルやフォントを増やすとき。第1弾で Playfair Display（「?」1文字だけ、text=%3F）の `<link>` を追加済み |
-| css/style.css | 全体の見た目 ※実物確認済み（251行、CSS変数でテーマ定義、ダークモード対応あり） | 見た目・レイアウトは全部ここ |
-| js/app.js | 入口 ※実物確認済み（550行。render()の画面振り分け、actions一式＝全ボタンの処理、入力イベント配線、認証ブートストラップ。下書き削除の実例もここ：getDrafts→delete drafts[key+'__'+examId]→saveDrafts） | 画面遷移やボタン動作の配線。第1弾で actions に `setExamPage`（ページ移動）・`discardDraft`（つづき行の破棄）・`openHelp`/`helpGo`/`closeHelp` を追加。`render()` は末尾で `renderHelpModal()` も描画する。絞り込み条件を変える action（`toggleFilterTag`／`clearFilterTags`／検索入力）は一覧のページを1に戻す |
-| js/state.js | 画面をまたぐ状態＋共通部品 ※実物確認済み（132行。state本体、検索・タグ絞り込み matchesFilter/renderFilterBar、filtersは exam/past/trend/dash/heat 別、確認モーダル openConfirm/renderModal、トースト） | 絞り込み条件、確認モーダルを使うとき。第1弾で `filters.exam.page`（一覧の現在ページ）と `help`（ヘルプの話題。null＝閉じている）を追加 |
+| css/style.css | 全体の見た目 ※実物確認済み（CSS変数でテーマ定義、ダークモード対応あり） | 見た目・レイアウトは全部ここ |
+| js/app.js | 入口 ※実物確認済み（render()の画面振り分け、actions一式＝全ボタンの処理、入力イベント配線、認証ブートストラップ。下書き削除の実例もここ：getDrafts→delete drafts[key+'__'+examId]→saveDrafts）。第2弾で actions に `toggleFold`、`cancelEdit` に未保存の確認を追加。`input`/`change` で `updateFoldLabels()` も呼ぶ。並び順・チェックの変更でも1ページ目に戻す | 画面遷移やボタン動作の配線。第1弾で actions に `setListPage`（ページ移動。第2弾で管理側と共通化）・`discardDraft`（つづき行の破棄）・`openHelp`/`helpGo`/`closeHelp` を追加。`render()` は末尾で `renderHelpModal()` も描画する。絞り込み条件を変える action（`toggleFilterTag`／`clearFilterTags`／検索入力）は一覧のページを1に戻す |
+| js/state.js | 画面をまたぐ状態＋共通部品 ※実物確認済み（state本体、検索・タグ絞り込み matchesFilter/renderFilterBar、filtersは exam/past/trend/dash/heat 別、確認モーダル openConfirm/renderModal、トースト）。第2弾で一覧の共通部品 `LIST_PAGE_SIZE`・`EXAM_SORTS`・`sortExams`・`renderSortSelect`・`renderListPager` と `filters.admin` を追加（生徒側・管理側で共通） | 絞り込み条件、確認モーダルを使うとき。第1弾で `filters.exam.page`（一覧の現在ページ）と `help`（ヘルプの話題。null＝閉じている）を追加 |
 | js/store.js | Firestore購読・キャッシュ・保存 ※実物確認済み（176行。exams/subs/draftsのミラーキャッシュ、差分書き込み、subscribeAdminData/subscribeStudentData、deleteDraftsForExam） | データの読み書き、下書きの保存・削除 |
 | js/firebase.js | Firebase設定と初期化 ※実物確認済み（20行。firebaseConfig、db/authの export のみ） | 接続設定のみ（通常触らない） |
-| js/render-student.js | 生徒側の画面描画 ※実物確認済み（629行で最大。ログイン、生徒ホーム、一覧 renderExamList/Body、過去の結果、成績推移、ダッシュボード、ヒートマップ、解答画面 renderAnswerScreen、結果画面） | 生徒側の表示変更。ただし renderAnswerScreen は聖域で変更禁止。第1弾で追加：一覧のページ分割（定数 `EXAM_PAGE_SIZE`＝10、並びは `sortExamsForList`＝年度の新しい順→模試IDの時刻部分 `parseInt(...,36)` の新しい順）、`renderExamPager`、つづき行 `renderResumeRows`、ログイン画面・マイページの ？ボタン |
-| js/render-admin.js | 管理側の画面描画 ※実物確認済み（484行。管理ホーム、模試一覧、統計、削除、模試編集エディタ一式、buildFinalExam） | 管理側の表示変更。第1弾で管理者ホームと模試編集の .topbar に ？ボタンを追加 |
+| js/render-student.js | 生徒側の画面描画 ※実物確認済み（最大のファイル。ログイン、生徒ホーム、一覧 renderExamList/Body、過去の結果、成績推移、ダッシュボード、ヒートマップ、解答画面 renderAnswerScreen、結果画面）。第2弾で並び順と「未受験のみ」を追加し、説明文を削除（ヘルプへ） | 生徒側の表示変更。ただし renderAnswerScreen は聖域で変更禁止。第1弾で追加：一覧のページ分割（第2弾で定数・並び替え・ページャーは state.js へ移動）、つづき行 `renderResumeRows`、ログイン画面・マイページの ？ボタン |
+| js/render-admin.js | 管理側の画面描画 ※実物確認済み（管理ホーム、模試一覧、削除、模試編集エディタ一式、buildFinalExam）。第2弾で統計を削除し、一覧の検索・タグ・並び順・下書きのみ・ページ化、折りたたみ（`renderFold`、開閉状態は模試データと別の `openItems`）、未保存の判定（`startEditing`/`hasUnsavedEdits`）を追加 | 管理側の表示変更。第1弾で管理者ホームと模試編集の .topbar に ？ボタンを追加 |
 | js/scoring.js | 採点 ※実物確認済み（243行。gradeExam、条件付き配点グループ判定、番号・値リストのパース） | 採点ルールの変更 |
 | js/points.js | 配点集計 ※実物確認済み（165行。computePointsSummary、配点内訳の表示、大問別集計の並び替え orderedSectionAgg） | 配点まわりの表示・チェック |
 | js/timer.js | 試験タイマーとラップ ※実物確認済み（73行。経過時間、制限時間、時間切れ自動提出のチェック、tick管理） | 時間まわり（解答画面の聖域に直結、原則触らない） |
 | js/export.js | 結果テキストの書き出し ※実物確認済み（134行。buildResultText、AI分析用プロンプト付き書き出し、クリップボードコピー） | 書き出し形式の変更 |
 | js/ai-import.js | AI（JSON）取り込み：AIが出したJSONを模試編集形式に変換＋検証、AI用プロンプト生成 ※実物確認済み | JSON取り込みの仕様や、AIに渡すプロンプトを変えるとき |
-| js/help.js | ヘルプ（？ボタン）。ボタンHTML `helpButton()`、本文 `HELP`、モーダル `renderHelpModal()`、今の画面から話題を決める `helpTopic()`。第1弾で新規作成（生徒側とログインの本文は記入済み、管理者ホーム・模試編集は「できること」の短い一覧のみ＝本文は第2弾） | ヘルプの文言を変えるとき、？ボタンを別の画面に足すとき |
+| js/help.js | ヘルプ（？ボタン）。ボタンHTML `helpButton()`、本文 `HELP`、モーダル `renderHelpModal()`、今の画面から話題を決める `helpTopic()`。第1弾で新規作成（本文は第2弾で全話題を記入済み。話題ごとに `items`（箇条書き）か `groups`（小見出し＋箇条書き）） | ヘルプの文言を変えるとき、？ボタンを別の画面に足すとき |
 | js/usage.js | Firebase使用量の目安（無料枠の読み取り推定、管理画面用）※実物確認済み | 使用量の推定式や表示を変えるとき |
 | js/util.js | 共通の小物関数 ※実物確認済み（126行。esc、日付・時間整形、教科別マークシート定義 sheetFor、parseMark、生徒キー生成、ADMIN_EMAIL等の定数） | どこからでも使う汎用処理 |
 
@@ -32,3 +32,12 @@
 - 模試に作成日時のフィールドはない。「追加が新しい順」は模試ID（`exam_<Date.now()の36進数>_<乱数>`）の真ん中を数値化して代用している（Firestoreの構造は変えていない）。形式の違うIDの模試は最も古い扱いになる。
 - ？ボタンの対象は、ログイン／マイページ（各タブ）／管理者ホーム／模試編集の4画面（6話題）。解答画面・結果画面・キー取得画面（keyRecover）には置かない。
 - 解答画面（renderAnswerScreen）と timer.js は第1弾の前後で内容が同一（機械的に確認済み）。
+
+## 第2弾（管理側改修）で決めたこと・注意
+- 統計タブは削除（後輩全員が管理者キーを持つ可能性があるため）。提出データは残している。画面から入口を消しただけで、Firestore側の権限は変えていない。
+- タグの区切りはカンマ・読点・半角／全角スペース（render-admin.js の `buildFinalExam` と ai-import.js の2か所）。
+- 並び順で制限時間未設定の模試は、長い順では末尾、短い順では先頭。
+- 画面に常時出す説明文は置かない方針。説明は help.js に書く。画面に残すのは、状態に応じた案内と、置き換え・削除の警告、短い表記だけ。
+- 編集画面に項目を足すとき：保存しない画面上の値は、render-admin.js の `editSnapshot` の除外リスト（`skip`）に入れる。入れないと「未保存の変更」と判定される。
+- 未保存の確認は「← 戻る」だけ。ブラウザの再読み込み・タブを閉じる操作では出ない。
+- 解答画面（renderAnswerScreen）と timer.js は変更していない。
