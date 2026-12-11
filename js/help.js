@@ -105,13 +105,16 @@ function helpList(items){
 
 export function renderHelpModal(){
   if(!state.help) return '';
-  var cur = HELP[state.help.topic] ? state.help.topic : 'login';
+  // 管理者以外（生徒・未ログイン）には管理者向けの話題を見せない
+  var isAdmin = !!(state.user && state.user.type!=='student');
+  var visible = ORDER.filter(function(k){ return isAdmin || k.indexOf('admin-')!==0; });
+  var cur = visible.indexOf(state.help.topic)!==-1 ? state.help.topic : 'login';
   var h = HELP[cur];
   return '<div class="modal-backdrop"><div class="modal help-modal">'
     + '<h2>'+esc(h.title)+'</h2>'
     + (h.groups ? h.groups.map(function(g){ return '<h3>'+esc(g.head)+'</h3>'+helpList(g.items); }).join('') : helpList(h.items))
     + '<div class="help-links"><span>他の画面：</span>'
-    + ORDER.filter(function(k){ return k!==cur; }).map(function(k){
+    + visible.filter(function(k){ return k!==cur; }).map(function(k){
         return '<button class="btn-link" data-action="helpGo" data-topic="'+k+'">'+esc(HELP[k].label)+'</button>';
       }).join('')
     + '</div>'
