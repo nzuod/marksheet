@@ -292,3 +292,28 @@ label.check input{ width:auto; margin:0; }
 .help-modal h3{ font-family:var(--font-display); font-size:0.92rem; margin:14px 0 6px; }
 .help-modal .modal-actions{ position:sticky; bottom:-22px; margin:6px 0 -22px; padding:12px 0 22px; background:var(--surface-2); }
 .export-box .export-btns{ margin-top:10px; }
+
+/* ---- 第3弾：目標ライン／ダッシュボードのカード ---- */
+.chart-note{ margin:6px 0 0; font-size:0.76rem; }
+.chart-note:empty{ display:none; }
+.goal-bar{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.goal-bar label.check{ margin:0; }
+.goal-panel{ background:var(--surface); border-radius:var(--radius-m); padding:8px 14px; margin-top:4px; }
+.goal-row{ display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--line); font-size:0.88rem; }
+.goal-row .btn-link{ flex-shrink:0; }
+.goal-name{ flex:1; min-width:0; overflow-wrap:anywhere; }
+.goal-form label{ margin:8px 0; }
+.goal-actions{ display:flex; gap:8px; margin:10px 0 4px; }
+.goal-actions .btn{ flex:1; padding:9px 12px; }
+.dash-scope{ margin:14px 0 8px; font-size:0.88rem; overflow-wrap:anywhere; }
+.dash-card{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-m); padding:14px; margin-bottom:12px; }
+.dash-card h3{ font-family:var(--font-display); font-size:0.92rem; margin:0 0 8px; }
+.dash-card summary{ cursor:pointer; color:var(--accent); font-size:0.85rem; padding:6px 0; }
+.best-rate{ font-family:var(--font-display); font-size:2.2rem; font-weight:700; line-height:1.2; }
+.best-name{ font-weight:700; overflow-wrap:anywhere; }
+.best-meta{ font-size:0.82rem; color:var(--ink-soft); margin-top:2px; }
+.avg-row{ display:grid; grid-template-columns:1fr auto; gap:2px 10px; padding:6px 0; font-size:0.9rem; }
+.avg-name{ min-width:0; overflow-wrap:anywhere; }
+.avg-name small{ color:var(--ink-soft); }
+.avg-bar{ grid-column:1 / -1; height:6px; border-radius:3px; background:var(--line); overflow:hidden; }
+.avg-bar span{ display:block; height:100%; background:var(--accent); }
