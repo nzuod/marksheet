@@ -41,3 +41,13 @@
 - 編集画面に項目を足すとき：保存しない画面上の値は、render-admin.js の `editSnapshot` の除外リスト（`skip`）に入れる。入れないと「未保存の変更」と判定される。
 - 未保存の確認は「← 戻る」だけ。ブラウザの再読み込み・タブを閉じる操作では出ない。
 - 解答画面（renderAnswerScreen）と timer.js は変更していない。
+
+## 第3弾（成績推移の作り直し）で決めたこと・注意
+- 役割分担：推移グラフ＝伸び、ダッシュボード＝今の要約（カード）、大問別分析＝弱点。主な変更は render-student.js。
+- 目標ラインは Firestore の `studentSettings/{生徒キー}`（生徒1人1ドキュメント、`goalLines:[{id,tag,name,rate}]`）。読み書きと購読は store.js、操作は app.js の `toggleGoalEditor`／`editGoal`／`saveGoal`／`deleteGoal`。**セキュリティルールにこのコレクションの許可が必要**。usage.js の読み取り推定には未反映（アプリを開くたび約1件増える）。
+- 目標ラインは得点率グラフだけ。タグ付きは成績推移でそのタグを選択中のみ表示（検索文字では出ない）。
+- 縦軸ズームは `rateAxis`（0〜100内、幅20以上）。所要時間グラフは0分始まりのまま。
+- 所要時間の外れ値は `isTooShortTime`（制限時間の1割未満、制限時間なし・模試が手元にない場合は60秒未満）。グラフから外すだけでデータは消さない。
+- ダッシュボードの表と指標切替（`dash.metrics`）は廃止。`.dash-table` 系のCSSは大問別分析が使うので残している。タグ別平均で最初に出す件数は `DASH_TAG_LIMIT`。
+- 解答画面（renderAnswerScreen）と timer.js は変更していない。
+
