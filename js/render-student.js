@@ -1,9 +1,11 @@
+import { createChart, rateAxis } from "./chart.js";
 import { helpButton } from "./help.js";
 import { orderedSectionAgg } from "./points.js";
-import { LIST_PAGE_SIZE, matchesFilter, matchesFilterWith, myAllSubs, renderFilterBar, renderListPager, renderSortSelect, sortExams, state, trendFilteredSortedSubs } from "./state.js";
-import { getDrafts, getExams, getGoalLines, getGoalStatus, getSubs } from "./store.js";
+import { LIST_PAGE_SIZE, matchesFilter, matchesFilterWith, myAllSubs, renderFilterBar, renderListPager, renderSortSelect, sortExams, state, subSubject, trendFilteredSortedSubs } from "./state.js";
+import { renderGroupTab } from "./render-group.js";
+import { getDrafts, getExams, getGoalLines, getGroups, getSettingsStatus, getSubs } from "./store.js";
 import { examTimeLimitMsOf, examTimerElapsedMs, makeBlankExamTimer } from "./timer.js";
-import { choiceLabel, esc, formatDate, formatDuration, sheetFor, shortDate } from "./util.js";
+import { SUBJECTS, choiceLabel, esc, formatDate, formatDuration, sheetFor, shortDate } from "./util.js";
 
 // ---- render: login ----
 export function renderLogin(){
@@ -40,8 +42,9 @@ export function renderStudentHome(){
     + '<button class="tab '+(tab==='list'?'active':'')+'" data-action="setStudentTab" data-tab="list">模試一覧</button>'
     + '<button class="tab '+(tab==='past'?'active':'')+'" data-action="setStudentTab" data-tab="past">過去の結果</button>'
     + '<button class="tab '+(tab==='trend'?'active':'')+'" data-action="setStudentTab" data-tab="trend">成績推移</button>'
+    + '<button class="tab '+(tab==='group'?'active':'')+'" data-action="setStudentTab" data-tab="group">グループ</button>'
     + '</div>'
-    + (tab==='list' ? renderExamList() : tab==='past' ? renderPastResults() : renderTrendTab());
+    + (tab==='list' ? renderExamList() : tab==='past' ? renderPastResults() : tab==='group' ? renderGroupTab() : renderTrendTab());
 }
 
 // 途中保存のある公開中の模試を「つづき」行として並べる。ないときは空文字
@@ -132,6 +135,7 @@ function renderTrendTab(){
   if(mode==='heatmap') return switcher + renderHeatmap();
   return switcher
     + renderFilterBar('trend', myAllSubs().map(function(s){ return s.examTags; }))
+    + renderSubjectChips()
     + '<label>表示するデータ<select data-field="trendMetric" data-rerender="true">'
     + '<option value="rate" '+(state.trendMetric==='rate'?'selected':'')+'>得点率</option>'
     + '<option value="time" '+(state.trendMetric==='time'?'selected':'')+'>所要時間</option>'
@@ -143,6 +147,13 @@ function renderTrendTab(){
     + '<p class="hint chart-note" id="trendNote"></p>';
 }
 
+// ---- 成績推移の教科チップ ----
+function renderSubjectChips(){
+  return '<div class="subject-chips">'+[''].concat(SUBJECTS).map(function(sj){
+    return '<button type="button" class="tag-pick '+(state.trendSubject===sj?'on':'')+'" data-action="setTrendSubject" data-subject="'+esc(sj)+'">'+esc(sj||'全教科')+'</button>';
+  }).join('')+'</div>';
+}
+
 // ---- 目標ライン（得点率グラフの上の切り替えと、開いたときだけ出る編集欄） ----
 function renderGoalControls(){
   var g = state.goal;
@@ -151,30 +162,25 @@ function renderGoalControls(){
     + (g.open ? '<div class="goal-panel">'+renderGoalPanel()+'</div>' : '');
 }
 
+function goalRowHtml(l){
+  var chips = (l.subject ? [l.subject] : []).concat(l.tags);
+  if(l.groupId){
+    var g = getGroups().filter(function(x){ return x.id===l.groupId; })[0];
+    chips = ['グループ：'+(g ? g.name : '削除済み')];
+  }
+  return '<div class="goal-row"><span class="goal-name">'+esc(l.name)+' <b>'+esc(String(l.rate))+'%</b> '
+    + chips.map(function(c){ return '<span class="tag-chip">'+esc(c)+'</span>'; }).join('')+'</span>'
+    + '<button class="btn-link" data-action="editGoal" data-id="'+esc(l.id)+'">編集</button>'
+    + '<button class="btn-link danger" data-action="deleteGoal" data-id="'+esc(l.id)+'">削除</button></div>';
+}
+
 function renderGoalPanel(){
-  var status = getGoalStatus();
+  var status = getSettingsStatus();
   if(status!=='ready') return '<p class="hint">'+(status==='error' ? '目標ラインを読み込めませんでした。時間をおいて、ページを再読み込みしてください。' : '読み込み中…')+'</p>';
-  var lines = getGoalLines();
-  var rows = lines.map(function(l){
-    return '<div class="goal-row"><span class="goal-name">'+esc(l.name)+' <b>'+esc(String(l.rate))+'%</b>'
-      + (l.tag ? ' <span class="tag-chip">'+esc(l.tag)+'</span>' : '')+'</span>'
-      + '<button class="btn-link" data-action="editGoal" data-id="'+esc(l.id)+'">編集</button>'
-      + '<button class="btn-link danger" data-action="deleteGoal" data-id="'+esc(l.id)+'">削除</button></div>';
-  }).join('');
+  var rows = getGoalLines().map(goalRowHtml).join('');
   var d = state.goal.draft;
   if(!d) return rows + '<button class="btn-link" data-action="editGoal">＋ ラインを追加</button>';
-
-  // タグの選択肢：公開中の模試と自分の結果にあるタグ（編集中のラインのタグは、無くなっていても残す）
-  var tags = [];
-  getExams().map(function(e){ return e.tags; }).concat(myAllSubs().map(function(s){ return s.examTags; }), [[d.tag]]).forEach(function(list){
-    (list||[]).forEach(function(t){ if(t && tags.indexOf(t)===-1) tags.push(t); });
-  });
-  tags.sort(function(a,b){ return a.localeCompare(b, 'ja'); });
-  return rows
-    + '<div class="goal-form">'
-    + '<label>タグ（任意）<select data-field="goal.draft.tag" data-rerender="true"><option value="">なし（常に表示）</option>'
-    + tags.map(function(t){ return '<option value="'+esc(t)+'"'+(t===d.tag?' selected':'')+'>'+esc(t)+'</option>'; }).join('')
-    + '</select></label>'
+  return rows + '<div class="goal-form">' + goalScopeFields(d)
     + '<label>名前<input type="text" data-field="goal.draft.name" value="'+esc(d.name||'')+'"></label>'
     + '<label>得点率（%）<input type="number" inputmode="decimal" min="0" max="100" step="any" data-field="goal.draft.rate" value="'+esc(String(d.rate))+'"></label>'
     + (state.goal.error ? '<p class="error">'+esc(state.goal.error)+'</p>' : '')
@@ -183,14 +189,31 @@ function renderGoalPanel(){
     + '</div>';
 }
 
-// ---- ダッシュボード（模試を絞り込んで「表示」→ 表示後に指標を切り替える） ----
-// 提出データに教科が無い古い記録は、模試側の教科で補う
-function subSubject(sub){
-  if(sub.subject) return sub.subject;
-  var ex = getExams().filter(function(e){ return e.id===sub.examId; })[0];
-  return ex ? (ex.subject||'') : '';
+// ラインを出す場所の指定。グループを選んだら教科・タグ欄は出さない（グループのグラフには切り替えがないため）
+function goalScopeFields(d){
+  function option(value, label, cur){ return '<option value="'+esc(value)+'"'+(value===cur?' selected':'')+'>'+esc(label)+'</option>'; }
+  var groups = getGroups();
+  var groupField = !groups.length && !d.groupId ? ''
+    : '<label>グループ（任意）<select data-field="goal.draft.groupId" data-rerender="true">'+option('', 'なし（推移グラフに表示）', d.groupId)
+      + groups.map(function(g){ return option(g.id, g.name, d.groupId); }).join('')
+      + '</select></label>';
+  if(d.groupId) return groupField;
+
+  // タグの選択肢：公開中の模試と自分の結果にあるタグ（編集中のラインのタグは、無くなっていても残す）
+  var tags = [];
+  getExams().map(function(e){ return e.tags; }).concat(myAllSubs().map(function(s){ return s.examTags; }), [d.tags]).forEach(function(list){
+    (list||[]).forEach(function(t){ if(t && tags.indexOf(t)===-1) tags.push(t); });
+  });
+  tags.sort(function(a,b){ return a.localeCompare(b, 'ja'); });
+  return groupField
+    + '<label>教科（任意）<select data-field="goal.draft.subject" data-rerender="true">'+option('', 'なし（常に表示）', d.subject)
+    + SUBJECTS.map(function(sj){ return option(sj, sj, d.subject); }).join('')+'</select></label>'
+    + (tags.length ? '<div class="goal-tags"><span>タグ（任意・複数可）</span>'+tags.map(function(t){
+        return '<button type="button" class="tag-pick '+(d.tags.indexOf(t)!==-1?'on':'')+'" data-action="toggleGoalTag" data-tag="'+esc(t)+'">'+esc(t)+'</button>';
+      }).join('')+'</div>' : '');
 }
 
+// ---- ダッシュボード（模試を絞り込んで「表示」→ 表示後に指標を切り替える） ----
 export function dashFilterIsEmpty(){
   var f = state.filters.dash;
   return !((f.text||'').trim()) && !((f.tags||[]).length);
@@ -427,45 +450,22 @@ function isTooShortTime(sub, exam){
   return sub.elapsedMs < (limit ? limit*0.1 : 60000);
 }
 
-// 得点率グラフの縦軸。値の最小〜最大に余白を付け、目盛り4区間がきりのよい数になる範囲（0〜100内・幅20以上）にする
-function rateAxis(values){
-  if(!values.length) return { min:0, max:100 };
-  var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values);
-  var margin = Math.max(2, (hi-lo)*0.1);
-  lo = Math.max(0, lo-margin); hi = Math.min(100, hi+margin);
-  var steps = [5,10,15,20,25];
-  for(var i=0;i<steps.length;i++){
-    var step = steps[i];
-    var min = Math.floor(lo/step)*step;
-    // 上側だけが大きく空くときは下端を下げて、データを中央に寄せる
-    while(min>=step && (min+step*4-hi)-(lo-min)>step) min -= step;
-    if(min+step*4>100) min = 100-step*4;
-    if(min<=lo && min+step*4>=hi) return { min:min, max:min+step*4 };
-  }
-  return { min:0, max:100 };
-}
-
-// 今の絞り込みで表示する目標ライン（タグ付きは、そのタグを選んでいるときだけ）
+// 推移グラフに出す目標ライン：教科が一致（未設定なら常に）かつ、ラインのタグがすべて選択中。グループ用は出さない
 function visibleGoalLines(){
   if(!state.goal.show) return [];
-  var tags = state.filters.trend.tags||[];
-  return getGoalLines().filter(function(l){ return !l.tag || tags.indexOf(l.tag)!==-1; });
+  var selected = state.filters.trend.tags||[];
+  return getGoalLines().filter(function(l){
+    return !l.groupId && (!l.subject || l.subject===state.trendSubject)
+      && l.tags.every(function(t){ return selected.indexOf(t)!==-1; });
+  });
 }
 
-// キャンバスに手描きで折れ線グラフを描く（得点率・所要時間・大問別得点率）
+// 成績推移の折れ線グラフ（得点率・所要時間・大問別得点率）
 export function drawTrendChart(){
   var canvas = document.getElementById('trendChart');
   if(!canvas) return;
   var legend = document.getElementById('trendLegend');
   var list = trendFilteredSortedSubs();
-  var ctx = canvas.getContext('2d');
-  var rect = canvas.getBoundingClientRect();
-  var dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.max(1, Math.round(rect.width*dpr));
-  canvas.height = Math.max(1, Math.round(rect.height*dpr));
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  var W = rect.width, H = rect.height;
-  ctx.clearRect(0,0,W,H);
   if(legend) legend.innerHTML = '';
   var note = document.getElementById('trendNote');
   if(note) note.textContent = '';
@@ -476,80 +476,16 @@ export function drawTrendChart(){
     list = list.filter(function(s){ return !isTooShortTime(s, exById[s.examId]); });
     if(note && total>list.length) note.textContent = '短すぎる記録 '+(total-list.length)+'件を除外';
   }
-  var cs = getComputedStyle(document.documentElement);
-  var lineColor = (cs.getPropertyValue('--accent')||'#35406B').trim();
-  var gridColor = (cs.getPropertyValue('--line')||'#ddd').trim();
-  var textColor = (cs.getPropertyValue('--ink-soft')||'#666').trim();
-  if(list.length===0){
-    ctx.fillStyle = textColor; ctx.font = '13px sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('データがありません', W/2, H/2);
-    return;
-  }
-  var pad = {l:34, r:12, t:14, b:22};
-  var plotW = W-pad.l-pad.r, plotH = H-pad.t-pad.b;
+  var chart = createChart(canvas, list.length);
+  if(list.length===0){ chart.message('データがありません'); return; }
   var palette = ['#3B6EA5','#3F8F6B','#B94D3D','#9C6B1F','#35406B','#5B6178'];
-
-  function xAt(i){ return pad.l + (list.length<=1 ? plotW/2 : plotW*i/(list.length-1)); }
-  var vmin = 0, vmax = 100;
-  function yAt(v){ return pad.t+plotH-((v-vmin)/(vmax-vmin))*plotH; }
-  function drawAxes(yFmt){
-    ctx.strokeStyle = gridColor; ctx.lineWidth = 1;
-    ctx.beginPath();
-    for(var g=0; g<=4; g++){ var y = pad.t + plotH*g/4; ctx.moveTo(pad.l,y); ctx.lineTo(W-pad.r,y); }
-    ctx.stroke();
-    ctx.fillStyle = textColor; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    for(var g2=0; g2<=4; g2++){
-      var val = vmax-(vmax-vmin)*g2/4, y2 = pad.t + plotH*g2/4;
-      ctx.fillText(yFmt(val), pad.l-6, y2);
-    }
-  }
-  function drawLine(values, color){
-    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
-    var started = false;
-    values.forEach(function(v,i){
-      if(v==null){ started=false; return; }
-      var x=xAt(i), y=yAt(v);
-      if(!started){ ctx.moveTo(x,y); started=true; } else { ctx.lineTo(x,y); }
-    });
-    ctx.stroke();
-    ctx.fillStyle = color;
-    values.forEach(function(v,i){
-      if(v==null) return;
-      ctx.beginPath(); ctx.arc(xAt(i),yAt(v),2.5,0,Math.PI*2); ctx.fill();
-    });
-  }
-  // 目標ライン（破線＋名前と%）。名前は右端・左端・中央のうち、他の名前と重ならない位置に置く
-  function drawGoals(lines){
-    var color = (cs.getPropertyValue('--warn')||'#9C6B1F').trim();
-    var bg = (cs.getPropertyValue('--paper')||'#fff').trim();
-    var placed = [];
-    ctx.save();
-    ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    lines.slice().sort(function(a,b){ return b.rate-a.rate; }).forEach(function(l){
-      var y = yAt(l.rate);
-      ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash([5,4]);
-      ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(W-pad.r,y); ctx.stroke();
-      var name = l.name.length>12 ? l.name.slice(0,12)+'…' : l.name;
-      var text = name+' '+l.rate+'%', w = ctx.measureText(text).width;
-      var xs = [W-pad.r-w, pad.l+4, pad.l+(plotW-w)/2];
-      var x = xs.filter(function(cx){
-        return !placed.some(function(p){ return Math.abs(p.y-y)<12 && cx<p.x+p.w+4 && p.x<cx+w+4; });
-      })[0];
-      if(x===undefined) x = xs[0];
-      placed.push({ x:x, y:y, w:w });
-      ctx.globalAlpha = 0.85; ctx.fillStyle = bg; ctx.fillRect(x-2, y-13, w+4, 11);
-      ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.fillText(text, x, y-2);
-    });
-    ctx.restore();
-  }
 
   if(state.trendMetric==='time'){
     var mins = list.map(function(s){ return s.elapsedMs!=null ? s.elapsedMs/60000 : null; });
     var maxMin = Math.max.apply(null, mins.filter(function(v){return v!=null;}).concat([0]));
-    vmax = Math.max(10, Math.ceil(maxMin/10)*10);
-    drawAxes(function(v){ return Math.round(v)+'分'; });
-    drawLine(mins, lineColor);
+    chart.setRange(0, Math.max(10, Math.ceil(maxMin/10)*10));
+    chart.drawAxes(function(v){ return Math.round(v)+'分'; });
+    chart.drawLine(mins);
   } else if(state.trendMetric==='section'){
     var namesOrder = [];
     list.forEach(function(s){
@@ -567,11 +503,11 @@ export function drawTrendChart(){
       });
     });
     var axis = rateAxis([].concat.apply([], series).filter(function(v){ return v!=null; }));
-    vmin = axis.min; vmax = axis.max;
-    drawAxes(function(v){ return Math.round(v)+'%'; });
+    chart.setRange(axis.min, axis.max);
+    chart.drawAxes(function(v){ return Math.round(v)+'%'; });
     series.forEach(function(vals, ni){
       var color = palette[ni%palette.length];
-      drawLine(vals, color);
+      chart.drawLine(vals, color);
       if(legend){
         var chip = document.createElement('span');
         chip.innerHTML = '<span class="dot" style="background:'+color+'"></span>'+esc(namesOrder[ni]);
@@ -582,18 +518,13 @@ export function drawTrendChart(){
     var rates = list.map(function(s){ return s.max>0 ? s.total/s.max*100 : null; });
     var goals = visibleGoalLines();
     var ax = rateAxis(rates.filter(function(v){ return v!=null; }).concat(goals.map(function(l){ return l.rate; })));
-    vmin = ax.min; vmax = ax.max;
-    drawAxes(function(v){ return Math.round(v)+'%'; });
-    drawGoals(goals);
-    drawLine(rates, lineColor);
+    chart.setRange(ax.min, ax.max);
+    chart.drawAxes(function(v){ return Math.round(v)+'%'; });
+    chart.drawGoals(goals);
+    chart.drawLine(rates);
   }
 
-  ctx.fillStyle = textColor; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-  ctx.fillText(shortDate(list[0].submittedAt), pad.l, H-pad.b+6);
-  if(list.length>1){
-    ctx.textAlign = 'right';
-    ctx.fillText(shortDate(list[list.length-1].submittedAt), W-pad.r, H-pad.b+6);
-  }
+  chart.drawDates(list.map(function(s){ return s.submittedAt; }));
 }
 
 export function renderAnswerScreen(){

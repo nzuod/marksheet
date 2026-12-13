@@ -6,9 +6,11 @@ import { exportResult } from "./export.js";
 import { allQuestionsOf, computePointsSummary, updatePointsSummary } from "./points.js";
 import { buildFinalExam, hasUnsavedEdits, makeBlankExam, openFold, parseBulkRows, parseWholeBulkRows, renderAdminHome, renderAdminListBody, renderExamEdit, startEditing, toggleFold, updateFoldLabels } from "./render-admin.js";
 import { dashFilterIsEmpty, drawTrendChart, heatFilterIsEmpty, refreshDashControls, refreshHeatControls, renderAnswerScreen, renderExamListBody, renderExamResult, renderKeyRecover, renderLogin, renderPastListBody, renderStudentHome } from "./render-student.js";
+import { drawGroupChart, renderGroupPickBody, selectedCountText, setNoAt } from "./render-group.js";
+import { withOverride } from "./groups.js";
 import { gradeExam } from "./scoring.js";
-import { openConfirm, renderModal, setDeep, setState, showToast, state } from "./state.js";
-import { deleteDraftsForExam, getDrafts, getExams, getGoalLines, getGoalStatus, getSubs, resetCaches, saveGoalLines, saveDrafts, saveExams, saveSubs, stopAllSubscriptions, subscribeAdminData, subscribeStudentData } from "./store.js";
+import { makeGroupView, myAllSubs, openConfirm, renderModal, setDeep, setState, showToast, state } from "./state.js";
+import { deleteDraftsForExam, getDrafts, getExams, getGoalLines, getGroups, getSettingsStatus, getSubs, resetCaches, saveGoalLines, saveGroups, saveDrafts, saveExams, saveSubs, stopAllSubscriptions, subscribeAdminData, subscribeStudentData } from "./store.js";
 import { ensureExamTimerTick, examTimeLimitMsOf, examTimerElapsedMs, makeBlankExamTimer, stopExamTimerTick } from "./timer.js";
 import { ADMIN_EMAIL, LS, SUBJECTS, VALID_STUDENT_KEYS, choiceLabel, esc, gakunendoLabel, generateKeyFromNumber, loadJSON, saveJSON, uid } from "./util.js";
 
@@ -22,6 +24,7 @@ function currentNavKey(){
   if(sc==='examAnswer') id = state.currentExamId;
   else if(sc==='examResult') id = state.currentSubmission && state.currentSubmission.id;
   else if(sc==='examEdit') id = state.editingExam && state.editingExam.id;
+  else if(sc==='studentHome' && state.studentTab==='group' && state.group.view!=='list') id = state.group.view+(state.group.id||'');
   return sc+'|'+(id||'');
 }
 
@@ -57,6 +60,7 @@ export function render(){
 
   var onTrendTab = !!(state.user && state.user.type==='student' && state.screen!=='examAnswer' && state.screen!=='examResult' && state.studentTab==='trend');
   if(onTrendTab) drawTrendChart();
+  drawGroupChart(); // グループ詳細が表示されていないときは何もしない
 }
 
 // ---- actions ----
@@ -79,7 +83,7 @@ export function doSubmitAnswer(auto){
   var drafts = getDrafts(); delete drafts[state.user.key+'__'+exam.id]; saveDrafts(drafts);
   stopExamTimerTick();
   state.examTimer = null; state.examTimerExamId = null;
-  setState({screen:'examResult', currentSubmission: sub, currentAnswers:null, resultOrigin:'list'});
+  setState({screen:'examResult', currentSubmission: sub, currentAnswers:null, resultOrigin:state.examOrigin});
 }
 
 function saveExamAction(){
@@ -93,6 +97,23 @@ function saveExamAction(){
   saveExams(exams);
   setState({screen:'adminHome', adminTab:'exams', editingExam:null});
 }
+
+// 目標ラインの名前の初期値：タグ名（複数は「・」でつなぐ）。タグがなければ教科名
+function goalAutoName(d){
+  if(d.groupId) return '';
+  return d.tags.length ? d.tags.join('・') : d.subject;
+}
+
+// 名前が未入力か、自動で入れたままなら、選び直した内容に合わせて入れ替える
+function applyGoalAutoName(d){
+  var auto = goalAutoName(d);
+  if(!d.name || d.name===d.autoName) d.name = auto;
+  d.autoName = auto;
+}
+
+function findGroup(id){ return getGroups().filter(function(g){ return g.id===id; })[0]; }
+
+function resetGroupFilter(){ state.filters.group = { text:'', tags:[], open:false }; }
 
 var handlers = {
   doLogin: function(){
@@ -141,6 +162,8 @@ var handlers = {
     resetCaches();
     state.examTimer = null; state.examTimerExamId = null;
     state.goal = { show:true, open:false, draft:null, error:null };
+    state.group = makeGroupView();
+    state.trendSubject = ''; state.examOrigin = 'list';
     if(state.user && state.user.type==='admin'){
       signOut(auth).catch(function(){});
       // signOut後はonAuthStateChangedが検知し、匿名サインインしてログイン画面に戻す
@@ -148,7 +171,12 @@ var handlers = {
       setState({user:null, screen:'login', keyInput:''});
     }
   },
-  setStudentTab: function(el){ setState({studentTab: el.dataset.tab}); },
+  setStudentTab: function(el){
+    // グループタブを開いたままもう一度押すと一覧に戻る。他のタブから戻るときは、開いていた詳細のまま
+    if(el.dataset.tab==='group' && state.studentTab==='group') state.group = makeGroupView();
+    state.group.cell = null;
+    setState({studentTab: el.dataset.tab});
+  },
   setAdminTab: function(el){ setState({adminTab: el.dataset.tab}); },
   openExam: function(el){
     var eid = el.dataset.eid;
@@ -165,6 +193,7 @@ var handlers = {
     }
     state.examTimer.running = true;
     state.examTimer.startedAt = Date.now();
+    state.examOrigin = state.studentTab==='group' ? 'group' : 'list';
     setState({screen:'examAnswer', currentExamId:eid, currentAnswers:answers});
   },
   leaveAnswerScreen: function(){
@@ -173,7 +202,7 @@ var handlers = {
       state.examTimer.running = false; state.examTimer.startedAt = null;
     }
     stopExamTimerTick();
-    setState({screen:'studentHome', studentTab:'list', currentExamId:null, currentAnswers:null});
+    setState({screen:'studentHome', studentTab:state.examOrigin, currentExamId:null, currentAnswers:null});
   },
   toggleExamTimer: function(){
     var t = state.examTimer;
@@ -223,7 +252,7 @@ var handlers = {
   },
   copyResultText: function(){ exportResult(false); },
   copyResultForAi: function(){ exportResult(true); },
-  backFromResult: function(){ setState({screen:'studentHome', studentTab: state.resultOrigin==='past'?'past':'list', currentSubmission:null}); },
+  backFromResult: function(){ setState({screen:'studentHome', studentTab: state.resultOrigin, currentSubmission:null}); },
   viewPastResult: function(el){
     var sub = getSubs().filter(function(s){ return s.id===el.dataset.sid; })[0];
     if(!sub || !state.user || sub.studentKey!==state.user.key){ showToast('この結果を開けませんでした'); return; }
@@ -457,20 +486,23 @@ var handlers = {
   // data-id があれば編集、なければ追加
   editGoal: function(el){
     var line = getGoalLines().filter(function(l){ return l.id===el.dataset.id; })[0];
-    state.goal.draft = line ? { id:line.id, tag:line.tag||'', name:line.name, rate:line.rate, autoName:line.tag||'' }
-      : { id:null, tag:'', name:'', rate:'', autoName:'' };
+    state.goal.draft = line ? { id:line.id, subject:line.subject, tags:line.tags.slice(), groupId:line.groupId, name:line.name, rate:line.rate }
+      : { id:null, subject:'', tags:[], groupId:'', name:'', rate:'' };
+    state.goal.draft.autoName = goalAutoName(state.goal.draft);
     state.goal.error = null;
     render();
   },
   cancelGoal: function(){ state.goal.draft = null; state.goal.error = null; render(); },
   saveGoal: function(){
     var d = state.goal.draft;
-    if(!d || getGoalStatus()!=='ready') return;
-    var name = String(d.name||'').trim() || d.tag;
+    if(!d || getSettingsStatus()!=='ready') return;
+    var name = String(d.name||'').trim() || goalAutoName(d);
     var rate = d.rate;
     if(!name){ state.goal.error = '名前を入力してください'; render(); return; }
     if(rate==='' || !(rate>=0 && rate<=100)){ state.goal.error = '%は0〜100の数値で入力してください'; render(); return; }
-    var line = { id: d.id || uid('goal'), tag: d.tag||'', name: name, rate: rate };
+    // グループ用のラインは教科・タグを持たない。削除済みのグループは指定なしに戻す
+    var groupId = getGroups().some(function(g){ return g.id===d.groupId; }) ? d.groupId : '';
+    var line = { id: d.id || uid('goal'), subject: groupId ? '' : d.subject, tags: groupId ? [] : d.tags.slice(), groupId: groupId, name: name, rate: rate };
     var lines = getGoalLines().slice();
     var i = lines.map(function(l){ return l.id; }).indexOf(line.id);
     if(i===-1) lines.push(line); else lines[i] = line;
@@ -485,6 +517,91 @@ var handlers = {
       saveGoalLines(state.user.key, getGoalLines().filter(function(l){ return l.id!==id; }));
       render();
     }});
+  },
+  toggleGoalTag: function(el){
+    var d = state.goal.draft;
+    if(!d) return;
+    var i = d.tags.indexOf(el.dataset.tag);
+    if(i===-1) d.tags.push(el.dataset.tag); else d.tags.splice(i,1);
+    applyGoalAutoName(d);
+    render();
+  },
+  setTrendSubject: function(el){ setState({trendSubject: el.dataset.subject}); },
+  // ---- グループ ----
+  openGroup: function(el){
+    state.group = Object.assign(makeGroupView(), { view:'detail', id:el.dataset.id });
+    render();
+  },
+  backToGroups: function(){ state.group = makeGroupView(); render(); },
+  newGroup: function(){
+    state.group = Object.assign(makeGroupView(), { view:'new', draft:{ id:null, name:'', examIds:[] } });
+    resetGroupFilter();
+    render();
+  },
+  toggleGroupEditor: function(){
+    var v = state.group;
+    var g = findGroup(v.id);
+    v.draft = (v.draft || !g) ? null : { id:g.id, name:g.name, examIds:g.examIds.slice() };
+    v.error = null;
+    resetGroupFilter();
+    render();
+  },
+  // チェックの切り替えは、件数の表示だけ書き換える（一覧のスクロール位置を保つため）
+  toggleGroupExam: function(el){
+    var ids = state.group.draft.examIds, i = ids.indexOf(el.dataset.eid);
+    if(el.checked && i===-1) ids.push(el.dataset.eid);
+    else if(!el.checked && i!==-1) ids.splice(i,1);
+    var count = document.getElementById('groupPickCount');
+    if(count) count.textContent = selectedCountText();
+  },
+  cancelGroup: function(){
+    if(state.group.view==='new') state.group = makeGroupView();
+    else { state.group.draft = null; state.group.error = null; }
+    render();
+  },
+  saveGroup: function(){
+    var d = state.group.draft;
+    if(!d || getSettingsStatus()!=='ready') return;
+    var name = String(d.name||'').trim();
+    if(!name){ state.group.error = 'グループ名を入力してください'; render(); return; }
+    var list = getGroups().slice();
+    var old = findGroup(d.id);
+    var group = { id: d.id || uid('grp'), name:name, examIds:d.examIds.slice(), setOverrides: old ? old.setOverrides : {} };
+    if(old) list[list.indexOf(old)] = group; else list.push(group);
+    state.group = Object.assign(makeGroupView(), { view:'detail', id:group.id });
+    saveGroups(state.user.key, list);
+    showToast('保存しました');
+  },
+  deleteGroup: function(){
+    var g = findGroup(state.group.id);
+    if(!g) return;
+    var n = getGoalLines().filter(function(l){ return l.groupId===g.id; }).length;
+    openConfirm({ message:'グループ「'+g.name+'」を削除しますか？', warn:(n ? 'このグループ用の目標ライン'+n+'本も削除します。' : '')+'提出した結果は消えません。', danger:true, confirmLabel:'削除する', onConfirm:function(){
+      state.group = makeGroupView();
+      if(state.goal.draft && state.goal.draft.groupId===g.id) state.goal.draft = null;
+      saveGroups(state.user.key, getGroups().filter(function(x){ return x.id!==g.id; }), getGoalLines().filter(function(l){ return l.groupId!==g.id; }));
+      render();
+    }});
+  },
+  openSetPicker: function(el){ state.group.cell = el.dataset.sid; render(); },
+  closeSetPicker: function(){ state.group.cell = null; render(); },
+  // data-set が空なら「自動に戻す」
+  moveToSet: function(el){
+    var g = findGroup(state.group.id);
+    var subs = myAllSubs();
+    var sub = subs.filter(function(s){ return s.id===state.group.cell; })[0];
+    state.group.cell = null;
+    if(!g || !sub || getSettingsStatus()!=='ready'){ render(); return; }
+    var examSubs = subs.filter(function(s){ return s.examId===sub.examId; });
+    var next = Object.assign({}, g, { setOverrides: withOverride(g.setOverrides, examSubs, sub.id, el.dataset.set ? Number(el.dataset.set) : null) });
+    saveGroups(state.user.key, getGroups().map(function(x){ return x.id===g.id ? next : x; }));
+    render();
+  },
+  pickSetPoint: function(el, e){
+    var hit = setNoAt(e.clientX - el.getBoundingClientRect().left);
+    if(!hit) return;
+    state.group.point = hit.no;
+    drawGroupChart();
   },
   toggleFilterPanel: function(el){
     var f = state.filters[el.dataset.scope];
@@ -566,6 +683,10 @@ appEl.addEventListener('input', function(e){
     if(scope==='trend'){ drawTrendChart(); }
     else if(scope==='dash'){ refreshDashControls(); }
     else if(scope==='heat'){ refreshHeatControls(); }
+    else if(scope==='group'){
+      var pick = document.getElementById('groupPickBody');
+      if(pick) pick.innerHTML = renderGroupPickBody();
+    }
     else {
       var f2 = state.filters[scope];
       if(f2 && 'page' in f2) f2.page = 1;
@@ -585,12 +706,8 @@ appEl.addEventListener('change', function(e){
     // 並び順・チェックの変更では1ページ目に戻す
     var m = /^filters\.(exam|admin)\.(sort|draftOnly|unattemptedOnly)$/.exec(el.dataset.field||'');
     if(m) state.filters[m[1]].page = 1;
-    // 目標ラインの名前が未入力か、前のタグ名のままなら、選んだタグ名を入れる
     var d = state.goal.draft;
-    if(el.dataset.field==='goal.draft.tag' && d){
-      if(!d.name || d.name===d.autoName) d.name = d.tag;
-      d.autoName = d.tag;
-    }
+    if(d && /^goal\.draft\.(subject|groupId)$/.test(el.dataset.field||'')) applyGoalAutoName(d);
     render();
   }
 });

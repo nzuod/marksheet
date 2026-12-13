@@ -3,7 +3,7 @@ import { getExams, getSubs } from "./store.js";
 import { esc } from "./util.js";
 
 // ---- 検索・タグ絞り込み（模試一覧／過去の結果／成績推移で共通） ----
-// scope は 'exam' | 'past' | 'trend'。画面ごとに検索文字・選択タグ・パネルの開閉を別々に持つ。
+// scope は 'exam' | 'past' | 'trend' など（state.filters のキー）。画面ごとに検索文字・選択タグ・パネルの開閉を別々に持つ。
 // 検索欄の文字は「タイトルまたはタグのどれかに部分一致」、選択したタグは「すべて持っていること（AND）」で判定する。
 export function matchesFilter(scope, name, tags){
   return matchesFilterWith(state.filters[scope], name, tags);
@@ -134,9 +134,18 @@ export function myAllSubs(){
   });
 }
 
-// ---- 成績推移（過去の結果をタイトル・タグで絞り込み、提出日時順に並べる） ----
+// 提出データに教科が無い古い記録は、模試側の教科で補う
+export function subSubject(sub){
+  if(sub.subject) return sub.subject;
+  var ex = getExams().filter(function(e){ return e.id===sub.examId; })[0];
+  return ex ? (ex.subject||'') : '';
+}
+
+// ---- 成績推移（過去の結果を教科・タイトル・タグで絞り込み、提出日時順に並べる） ----
 export function trendFilteredSortedSubs(){
-  var list = myAllSubs().filter(function(s){ return matchesFilter('trend', s.examName, s.examTags); });
+  var list = myAllSubs().filter(function(s){
+    return (!state.trendSubject || subSubject(s)===state.trendSubject) && matchesFilter('trend', s.examName, s.examTags);
+  });
   return list.slice().sort(function(a,b){ return (a.submittedAt||0)-(b.submittedAt||0); });
 }
 
@@ -153,6 +162,12 @@ export function setDeep(root, path, value){
   cur[lastKey] = value;
 }
 
+// view は 'list' | 'detail' | 'new'。draft は名前・模試の編集中の値、cell はセット付け替え中の提出ID、
+// point はグラフで選んだセット番号
+export function makeGroupView(){
+  return { view:'list', id:null, draft:null, cell:null, point:null, error:null };
+}
+
 // ---- state ----
 export var state = {
   screen:'loading',
@@ -165,10 +180,14 @@ export var state = {
   examTimer:null, examTimerExamId:null,
   trendMetric:'rate',
   trendMode:'chart',
+  trendSubject:'', // 推移グラフの教科チップ。'' は全教科
+  examOrigin:'list', // 解答画面を開いた元のタブ（'list' | 'group'）。戻り先に使う
   dash:{ applied:null },
   // 目標ラインの画面上の状態（ライン本体は store.js）。draft は追加・編集中の入力値
   goal:{ show:true, open:false, draft:null, error:null },
   heat:{ applied:null },
+  // グループタブの画面上の状態（グループ本体は store.js）
+  group:makeGroupView(),
   // 検索・タグ絞り込みの状態。模試一覧／過去の結果／成績推移でそれぞれ別々に持つ
   filters:{
     exam:{ text:'', tags:[], open:false, page:1, sort:'yearDesc', unattemptedOnly:false },
@@ -176,7 +195,8 @@ export var state = {
     past:{ text:'', tags:[], open:false },
     trend:{ text:'', tags:[], open:false },
     dash:{ text:'', tags:[], open:false },
-    heat:{ text:'', tags:[], open:false }
+    heat:{ text:'', tags:[], open:false },
+    group:{ text:'', tags:[], open:false }
   },
   modal:null, help:null, toast:null
 };

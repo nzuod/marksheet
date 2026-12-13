@@ -12,9 +12,20 @@ var draftsCache = {}; // key: studentKey+'__'+examId -> answers
 
 var unsubscribers = [];
 
-// 目標ライン（生徒ごとに1ドキュメント studentSettings/{生徒キー}）。status は 'loading' | 'ready' | 'error'
+// 生徒ごとの設定（目標ラインとグループ。1ドキュメント studentSettings/{生徒キー}）。status は 'loading' | 'ready' | 'error'
 var goalLines = [];
-var goalStatus = 'loading';
+var groups = [];
+var settingsStatus = 'loading';
+
+// 第3弾の形式（tag が1つだけ）のラインは、読み込み時に tags の形へ直す。次に保存したときに新しい形式で書かれる
+function normalizeGoalLine(l){
+  return { id:l.id, name:l.name, rate:l.rate, subject:l.subject||'',
+    tags: Array.isArray(l.tags) ? l.tags.slice() : (l.tag ? [l.tag] : []), groupId:l.groupId||'' };
+}
+
+function normalizeGroup(g){
+  return { id:g.id, name:g.name||'', examIds:(g.examIds||[]).slice(), setOverrides:Object.assign({}, g.setOverrides) };
+}
 
 // 変更のあったドキュメントだけをFirestoreに書き込むため、「最後にFirestoreと一致していた内容」をIDごとに文字列で控えておく。
 // Firestoreはマップのキー順を保持しないので、キーを並べ替えた文字列で比べる。
@@ -97,25 +108,44 @@ export function subscribeStudentData(key){
     Object.keys(next).forEach(function(k){ synced.drafts[k] = stableJson(next[k]); });
     render();
   }, function(err){ console.error(err); showToast('途中保存データの取得に失敗しました'); }));
-  goalLines = []; goalStatus = 'loading';
+  goalLines = []; groups = []; settingsStatus = 'loading';
   unsubscribers.push(onSnapshot(doc(db,'studentSettings',key), { includeMetadataChanges:true }, function(snap){
     // 通信できず手元にも無いだけの「存在しない」は確定扱いにしない（空の状態で上書き保存しないため）
     if(!snap.exists() && snap.metadata.fromCache) return;
-    var next = (snap.exists() && snap.data().goalLines) || [];
-    if(goalStatus==='ready' && stableJson(next)===stableJson(goalLines)) return;
-    goalLines = next; goalStatus = 'ready';
+    var data = snap.exists() ? snap.data() : {};
+    var nextLines = (data.goalLines||[]).map(normalizeGoalLine);
+    var nextGroups = (data.groups||[]).map(normalizeGroup);
+    if(settingsStatus==='ready' && stableJson([nextLines, nextGroups])===stableJson([goalLines, groups])) return;
+    goalLines = nextLines; groups = nextGroups; settingsStatus = 'ready';
     render();
-  }, function(err){ console.error(err); goalStatus = 'error'; render(); }));
+  }, function(err){ console.error(err); settingsStatus = 'error'; render(); }));
 }
 
 export function getGoalLines(){ return goalLines; }
 
-export function getGoalStatus(){ return goalStatus; }
+export function getGroups(){ return groups; }
+
+export function getSettingsStatus(){ return settingsStatus; }
+
+// 同じドキュメントに複数の項目が同居するので、渡した項目だけを置き換える（mergeFields）。
+// 丸ごと上書きすると、片方の保存でもう片方が消える
+function saveSettings(studentKey, patch, failMessage){
+  var data = Object.assign({ studentKey:studentKey, updatedAt:Date.now() }, patch);
+  setDoc(doc(db,'studentSettings',studentKey), data, { mergeFields:Object.keys(data) })
+    .catch(function(err){ console.error(err); showToast(failMessage); });
+}
 
 export function saveGoalLines(studentKey, lines){
   goalLines = lines;
-  setDoc(doc(db,'studentSettings',studentKey), {studentKey:studentKey, goalLines:lines, updatedAt:Date.now()})
-    .catch(function(err){ console.error(err); showToast('目標ラインの保存に失敗しました'); });
+  saveSettings(studentKey, { goalLines:lines }, '目標ラインの保存に失敗しました');
+}
+
+// lines を渡すと目標ラインも同時に保存する（グループ削除で、そのグループ用のラインも消すとき）
+export function saveGroups(studentKey, list, lines){
+  groups = list;
+  var patch = { groups:list };
+  if(lines){ goalLines = lines; patch.goalLines = lines; }
+  saveSettings(studentKey, patch, 'グループの保存に失敗しました');
 }
 
 export function getExams(){ return examsCache; }
@@ -196,5 +226,5 @@ export function deleteDraftsForExam(examId){
 // ログアウト・認証切れのときに、メモリ上のキャッシュを空に戻す（他モジュールから再代入できないため関数にした）
 export function resetCaches(){
   examsCache = []; subsCache = []; draftsCache = {};
-  goalLines = []; goalStatus = 'loading';
+  goalLines = []; groups = []; settingsStatus = 'loading';
 }
