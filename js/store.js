@@ -12,6 +12,10 @@ var draftsCache = {}; // key: studentKey+'__'+examId -> answers
 
 var unsubscribers = [];
 
+// 目標ライン（生徒ごとに1ドキュメント studentSettings/{生徒キー}）。status は 'loading' | 'ready' | 'error'
+var goalLines = [];
+var goalStatus = 'loading';
+
 // 変更のあったドキュメントだけをFirestoreに書き込むため、「最後にFirestoreと一致していた内容」をIDごとに文字列で控えておく。
 // Firestoreはマップのキー順を保持しないので、キーを並べ替えた文字列で比べる。
 var synced = { exams:{}, subs:{}, drafts:{} };
@@ -93,6 +97,25 @@ export function subscribeStudentData(key){
     Object.keys(next).forEach(function(k){ synced.drafts[k] = stableJson(next[k]); });
     render();
   }, function(err){ console.error(err); showToast('途中保存データの取得に失敗しました'); }));
+  goalLines = []; goalStatus = 'loading';
+  unsubscribers.push(onSnapshot(doc(db,'studentSettings',key), { includeMetadataChanges:true }, function(snap){
+    // 通信できず手元にも無いだけの「存在しない」は確定扱いにしない（空の状態で上書き保存しないため）
+    if(!snap.exists() && snap.metadata.fromCache) return;
+    var next = (snap.exists() && snap.data().goalLines) || [];
+    if(goalStatus==='ready' && stableJson(next)===stableJson(goalLines)) return;
+    goalLines = next; goalStatus = 'ready';
+    render();
+  }, function(err){ console.error(err); goalStatus = 'error'; render(); }));
+}
+
+export function getGoalLines(){ return goalLines; }
+
+export function getGoalStatus(){ return goalStatus; }
+
+export function saveGoalLines(studentKey, lines){
+  goalLines = lines;
+  setDoc(doc(db,'studentSettings',studentKey), {studentKey:studentKey, goalLines:lines, updatedAt:Date.now()})
+    .catch(function(err){ console.error(err); showToast('目標ラインの保存に失敗しました'); });
 }
 
 export function getExams(){ return examsCache; }
@@ -173,4 +196,5 @@ export function deleteDraftsForExam(examId){
 // ログアウト・認証切れのときに、メモリ上のキャッシュを空に戻す（他モジュールから再代入できないため関数にした）
 export function resetCaches(){
   examsCache = []; subsCache = []; draftsCache = {};
+  goalLines = []; goalStatus = 'loading';
 }

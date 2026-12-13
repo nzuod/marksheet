@@ -165,7 +165,9 @@ export var state = {
   examTimer:null, examTimerExamId:null,
   trendMetric:'rate',
   trendMode:'chart',
-  dash:{ applied:null, metrics:{ score:true, max:true, rate:true, time:true, sections:false } },
+  dash:{ applied:null },
+  // 目標ラインの画面上の状態（ライン本体は store.js）。draft は追加・編集中の入力値
+  goal:{ show:true, open:false, draft:null, error:null },
   heat:{ applied:null },
   // 検索・タグ絞り込みの状態。模試一覧／過去の結果／成績推移でそれぞれ別々に持つ
   filters:{

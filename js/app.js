@@ -8,7 +8,7 @@ import { buildFinalExam, hasUnsavedEdits, makeBlankExam, openFold, parseBulkRows
 import { dashFilterIsEmpty, drawTrendChart, heatFilterIsEmpty, refreshDashControls, refreshHeatControls, renderAnswerScreen, renderExamListBody, renderExamResult, renderKeyRecover, renderLogin, renderPastListBody, renderStudentHome } from "./render-student.js";
 import { gradeExam } from "./scoring.js";
 import { openConfirm, renderModal, setDeep, setState, showToast, state } from "./state.js";
-import { deleteDraftsForExam, getDrafts, getExams, getSubs, resetCaches, saveDrafts, saveExams, saveSubs, stopAllSubscriptions, subscribeAdminData, subscribeStudentData } from "./store.js";
+import { deleteDraftsForExam, getDrafts, getExams, getGoalLines, getGoalStatus, getSubs, resetCaches, saveGoalLines, saveDrafts, saveExams, saveSubs, stopAllSubscriptions, subscribeAdminData, subscribeStudentData } from "./store.js";
 import { ensureExamTimerTick, examTimeLimitMsOf, examTimerElapsedMs, makeBlankExamTimer, stopExamTimerTick } from "./timer.js";
 import { ADMIN_EMAIL, LS, SUBJECTS, VALID_STUDENT_KEYS, choiceLabel, esc, gakunendoLabel, generateKeyFromNumber, loadJSON, saveJSON, uid } from "./util.js";
 
@@ -140,6 +140,7 @@ var handlers = {
     stopExamTimerTick();
     resetCaches();
     state.examTimer = null; state.examTimerExamId = null;
+    state.goal = { show:true, open:false, draft:null, error:null };
     if(state.user && state.user.type==='admin'){
       signOut(auth).catch(function(){});
       // signOut後はonAuthStateChangedが検知し、匿名サインインしてログイン画面に戻す
@@ -448,11 +449,42 @@ var handlers = {
     state.dash.applied = { text:(f.text||'').trim(), tags:(f.tags||[]).slice() };
     render();
   },
-  toggleDashMetric: function(el){
-    var k = el.dataset.metric;
-    if(!Object.prototype.hasOwnProperty.call(state.dash.metrics, k)) return;
-    state.dash.metrics[k] = !state.dash.metrics[k];
+  toggleGoalEditor: function(){
+    var g = state.goal;
+    g.open = !g.open; g.draft = null; g.error = null;
     render();
+  },
+  // data-id があれば編集、なければ追加
+  editGoal: function(el){
+    var line = getGoalLines().filter(function(l){ return l.id===el.dataset.id; })[0];
+    state.goal.draft = line ? { id:line.id, tag:line.tag||'', name:line.name, rate:line.rate, autoName:line.tag||'' }
+      : { id:null, tag:'', name:'', rate:'', autoName:'' };
+    state.goal.error = null;
+    render();
+  },
+  cancelGoal: function(){ state.goal.draft = null; state.goal.error = null; render(); },
+  saveGoal: function(){
+    var d = state.goal.draft;
+    if(!d || getGoalStatus()!=='ready') return;
+    var name = String(d.name||'').trim() || d.tag;
+    var rate = d.rate;
+    if(!name){ state.goal.error = '名前を入力してください'; render(); return; }
+    if(rate==='' || !(rate>=0 && rate<=100)){ state.goal.error = '%は0〜100の数値で入力してください'; render(); return; }
+    var line = { id: d.id || uid('goal'), tag: d.tag||'', name: name, rate: rate };
+    var lines = getGoalLines().slice();
+    var i = lines.map(function(l){ return l.id; }).indexOf(line.id);
+    if(i===-1) lines.push(line); else lines[i] = line;
+    state.goal.draft = null; state.goal.error = null;
+    saveGoalLines(state.user.key, lines);
+    render();
+  },
+  deleteGoal: function(el){
+    var id = el.dataset.id;
+    openConfirm({ message:'この目標ラインを削除しますか？', danger:true, confirmLabel:'削除する', onConfirm:function(){
+      if(state.goal.draft && state.goal.draft.id===id) state.goal.draft = null;
+      saveGoalLines(state.user.key, getGoalLines().filter(function(l){ return l.id!==id; }));
+      render();
+    }});
   },
   toggleFilterPanel: function(el){
     var f = state.filters[el.dataset.scope];
@@ -553,6 +585,12 @@ appEl.addEventListener('change', function(e){
     // 並び順・チェックの変更では1ページ目に戻す
     var m = /^filters\.(exam|admin)\.(sort|draftOnly|unattemptedOnly)$/.exec(el.dataset.field||'');
     if(m) state.filters[m[1]].page = 1;
+    // 目標ラインの名前が未入力か、前のタグ名のままなら、選んだタグ名を入れる
+    var d = state.goal.draft;
+    if(el.dataset.field==='goal.draft.tag' && d){
+      if(!d.name || d.name===d.autoName) d.name = d.tag;
+      d.autoName = d.tag;
+    }
     render();
   }
 });
