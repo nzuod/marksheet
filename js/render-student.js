@@ -138,7 +138,7 @@ function renderTrendTab(){
     + renderSubjectChips()
     + '<label>表示するデータ<select data-field="trendMetric" data-rerender="true">'
     + '<option value="rate" '+(state.trendMetric==='rate'?'selected':'')+'>得点率</option>'
-    + '<option value="time" '+(state.trendMetric==='time'?'selected':'')+'>所要時間</option>'
+    + '<option value="time" '+(state.trendMetric==='time'?'selected':'')+'>所要時間（制限時間比）</option>'
     + '<option value="section" '+(state.trendMetric==='section'?'selected':'')+'>大問別得点率</option>'
     + '</select></label>'
     + (state.trendMetric==='rate' ? renderGoalControls() : '')
@@ -481,11 +481,15 @@ export function drawTrendChart(){
   var palette = ['#3B6EA5','#3F8F6B','#B94D3D','#9C6B1F','#35406B','#5B6178'];
 
   if(state.trendMetric==='time'){
-    var mins = list.map(function(s){ return s.elapsedMs!=null ? s.elapsedMs/60000 : null; });
-    var maxMin = Math.max.apply(null, mins.filter(function(v){return v!=null;}).concat([0]));
-    chart.setRange(0, Math.max(10, Math.ceil(maxMin/10)*10));
-    chart.drawAxes(function(v){ return Math.round(v)+'分'; });
-    chart.drawLine(mins);
+    // 制限時間が違う模試同士を比べられるよう、絶対時間でなく制限時間に対する割合で出す。
+    // 制限時間のない模試は割合が出せないので点にしない
+    var ratios = list.map(function(s){
+      var limit = examTimeLimitMsOf(exById[s.examId]);
+      return (s.elapsedMs!=null && limit) ? s.elapsedMs/limit*100 : null;
+    });
+    chart.setRange(0, 100);
+    chart.drawAxes(function(v){ return Math.round(v)+'%'; });
+    chart.drawLine(ratios);
   } else if(state.trendMetric==='section'){
     var namesOrder = [];
     list.forEach(function(s){
