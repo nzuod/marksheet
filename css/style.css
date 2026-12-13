@@ -317,3 +317,47 @@ label.check input{ width:auto; margin:0; }
 .avg-name small{ color:var(--ink-soft); }
 .avg-bar{ grid-column:1 / -1; height:6px; border-radius:3px; background:var(--line); overflow:hidden; }
 .avg-bar span{ display:block; height:100%; background:var(--accent); }
+
+/* ---- 第4弾：教科チップ／グループ ---- */
+.subject-chips{ margin:6px 0 0; }
+.goal-tags{ margin:8px 0; font-size:0.85rem; color:var(--ink-soft); }
+.goal-tags > span{ display:block; margin-bottom:4px; }
+.group-card{ display:block; width:100%; margin-bottom:10px; padding:14px; text-align:left; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-m); color:var(--ink); font-family:var(--font-body); font-size:0.95rem; cursor:pointer; }
+.group-card > span{ display:block; }
+.group-name{ font-family:var(--font-display); font-weight:700; font-size:1.02rem; overflow-wrap:anywhere; }
+.group-meta{ font-size:0.82rem; color:var(--ink-soft); margin-top:2px; }
+.group-card .group-stat{ display:flex; align-items:baseline; gap:10px; margin-top:6px; font-size:0.82rem; color:var(--ink-soft); }
+.group-stat b{ font-family:var(--font-display); font-size:1.6rem; color:var(--ink); }
+.group-head h2{ margin:4px 0 6px; overflow-wrap:anywhere; }
+.group-exam{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 4px; border-bottom:1px solid var(--line); }
+.group-exam > div{ min-width:0; overflow-wrap:anywhere; }
+.group-exam .btn{ flex-shrink:0; padding:8px 14px; font-size:0.85rem; }
+.group-exam .pill{ flex-shrink:0; }
+#groupChart{ cursor:pointer; }
+.group-point{ margin:6px 0 0; font-size:0.85rem; font-weight:700; }
+.group-point:empty{ display:none; }
+.dash-table td.matrix-cell{ padding:0; text-align:center; font-variant-numeric:tabular-nums; }
+.matrix-btn{ display:block; width:100%; min-height:44px; padding:6px 10px; background:none; border:none; color:var(--ink); font-family:var(--font-body); font-size:0.92rem; cursor:pointer; }
+.matrix-btn.manual{ box-shadow:inset 0 0 0 2px var(--warn); }
+.matrix-cell small, .matrix-total small{ color:var(--ink-soft); }
+.matrix-flag{ display:block; font-size:0.65rem; color:var(--warn); }
+.matrix-total{ font-weight:700; font-variant-numeric:tabular-nums; }
+.matrix-rate{ display:block; }
+.set-picker{ display:flex; flex-wrap:wrap; gap:6px; max-height:40vh; overflow-y:auto; }
+.group-edit-toggle{ margin-top:22px; }
+.group-form{ margin-top:10px; }
+.pick-list{ max-height:320px; overflow-y:auto; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.pick-list label.pick-row{ align-items:flex-start; margin:0; padding:8px 2px; border-bottom:1px solid var(--line); color:var(--ink); }
+.pick-row > span{ min-width:0; overflow-wrap:anywhere; }
+.pick-row > span > .pick-name, .pick-row > span > .exam-item-meta{ display:block; }
+.pick-row input{ flex-shrink:0; margin-top:3px; }
+/* 内訳の合計列は、横に長い表でも右端に固定して見えるようにする */
+.matrix-table .dash-agg{ position:sticky; right:0; z-index:1; border-left:1px solid var(--line); }
+.matrix-table thead th{ min-width:76px; }
+.matrix-table thead th:first-child{ min-width:0; white-space:nowrap; }
+.modal-actions .btn{ padding-left:8px; padding-right:8px; }
+/* タブが4つになったので、幅の狭い画面では折り返さないよう詰める */
+@media (max-width:370px){
+  .tabs{ gap:2px; }
+  .tab{ padding-left:0; padding-right:0; font-size:0.75rem; white-space:nowrap; }
+}
