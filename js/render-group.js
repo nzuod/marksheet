@@ -65,7 +65,7 @@ function renderGroupExamList(cur){
   return '<div class="exam-list">'+cur.exams.map(function(e){
     var count = cur.subs.filter(function(s){ return s.examId===e.id; }).length;
     var hasDraft = !!drafts[state.user.key+'__'+e.id];
-    var meta = [e.subject, e.year, count>0 ? count+'回受験済み' : '未受験'].filter(Boolean).join(' ・ ');
+    var meta = [count>0 ? count+'回受験済み' : '未受験'].filter(Boolean).join(' ・ ');
     return '<div class="group-exam"><div><div class="exam-item-name">'+esc(e.name)+'</div><div class="exam-item-meta">'+esc(meta)+'</div></div>'
       + (e.published
         ? '<button class="btn '+(hasDraft?'btn-primary':'btn-secondary')+'" data-action="openExam" data-eid="'+esc(e.id)+'">'+(hasDraft?'つづき':'受験する')+'</button>'
@@ -128,7 +128,7 @@ export function renderGroupPickBody(){
   var list = editorCandidates().filter(function(e){ return matchesFilter('group', e.name, e.tags); });
   if(!list.length) return '<p class="hint">条件に合う模試はありません。</p>';
   return list.map(function(e){
-    var meta = [e.subject, e.year, e.status==='published' ? '' : '非公開'].filter(Boolean).join(' ・ ');
+    var meta = [e.status==='published' ? '' : '非公開'].filter(Boolean).join(' ・ ');
     return '<label class="check pick-row"><input type="checkbox" data-action="toggleGroupExam" data-eid="'+esc(e.id)+'"'+(draft.examIds.indexOf(e.id)!==-1?' checked':'')+'>'
       + '<span><span class="pick-name">'+esc(e.name)+'</span><span class="exam-item-meta">'+esc(meta)+'</span>'
       + (e.tags||[]).map(function(t){ return '<span class="tag-chip">'+esc(t)+'</span>'; }).join('')+'</span></label>';

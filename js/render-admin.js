@@ -206,7 +206,6 @@ export function renderAdminListBody(){
       var tagsHtml = (e.tags||[]).map(function(t){ return '<span class="tag-chip">'+esc(t)+'</span>'; }).join('');
       return '<div class="exam-item admin">'
         + '<div class="exam-item-main"><div class="exam-item-name">'+esc(e.name)+' <span class="pill pill-'+e.status+'">'+statusLabel[e.status]+'</span></div>'
-        + '<div class="exam-item-meta">'+esc(e.subject)+' ・ '+esc(e.year||'')+'</div>'
         + (tagsHtml ? '<div>'+tagsHtml+'</div>' : '')
         + '</div>'
         + '<div class="exam-item-actions">'

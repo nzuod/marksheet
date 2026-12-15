@@ -88,7 +88,7 @@ export function renderExamListBody(){
     var tagsHtml = (e.tags||[]).map(function(t){ return '<span class="tag-chip">'+esc(t)+'</span>'; }).join('');
     return '<div class="exam-item" data-action="openExam" data-eid="'+e.id+'">'
       + '<div class="exam-item-main"><div class="exam-item-name">'+esc(e.name)+'</div>'
-      + '<div class="exam-item-meta">'+esc(e.subject)+' ・ '+esc(e.year||'')+' ・ '+(count>0 ? count+'回受験済み' : '未受験')+'</div>'
+      + '<div class="exam-item-meta">'+(count>0 ? count+'回受験済み' : '未受験')+'</div>'
       + (tagsHtml ? '<div>'+tagsHtml+'</div>' : '')
       + '</div>'
       + (hasDraft ? '<span class="pill pill-warn">途中</span>' : '')
