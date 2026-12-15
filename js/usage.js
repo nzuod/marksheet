@@ -42,8 +42,8 @@ export function renderAdminUsage(){
   var u = usageEstimate();
   var pct = Math.round(u.ratio*100);
   var msg = u.level==='ok' ? '安心：1日の読み取りは無料枠の約'+pct+'％と推定されます'
-    : u.level==='warn' ? '注意：1日の読み取りは無料枠の約'+pct+'％と推定されます。古い学年度のデータを下の「一括削除」で消すと下がります'
-    : '危険：1日の読み取りが無料枠を超える可能性が高いです（推定'+pct+'％）。古い学年度のデータを下の「一括削除」で消してください';
+    : u.level==='warn' ? '注意：1日の読み取りは無料枠の約'+pct+'％と推定されます。古い学年度の回答データを下の「一括削除」で消すと下がります'
+    : '危険：1日の読み取りが無料枠を超える可能性が高いです（推定'+pct+'％）。古い学年度の回答データを下の「一括削除」で消してください';
   var cls = u.level==='ok' ? 'pts-ok' : u.level==='warn' ? 'pts-warn' : 'pts-bad';
   function val(x){ return (x==='' || x==null) ? '' : esc(String(x)); }
   return ''

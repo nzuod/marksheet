@@ -456,10 +456,9 @@ var handlers = {
     getExams().forEach(function(e){ if(e.year!=null && yearsAvail.indexOf(e.year)===-1) yearsAvail.push(e.year); });
     var y = state.adminDeleteYear!=null ? Number(state.adminDeleteYear) : yearsAvail[0];
     if(y==null) return;
-    openConfirm({ message:gakunendoLabel(y)+'のデータを一括削除しますか？この操作は取り消せません。', danger:true, confirmLabel:'削除する', onConfirm:function(){
+    openConfirm({ message:gakunendoLabel(y)+'の模試の回答データ（提出結果・途中保存）を一括削除しますか？模試自体は残ります。この操作は取り消せません。', danger:true, confirmLabel:'削除する', onConfirm:function(){
       var exams = getExams();
       var removedIds = exams.filter(function(e){ return e.year===y; }).map(function(e){ return e.id; });
-      saveExams(exams.filter(function(e){ return e.year!==y; }));
       saveSubs(getSubs().filter(function(s){ return removedIds.indexOf(s.examId)===-1; }));
       removedIds.forEach(function(eid){ deleteDraftsForExam(eid); });
       setState({adminDeleteYear:null});

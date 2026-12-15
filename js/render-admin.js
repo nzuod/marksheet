@@ -230,7 +230,7 @@ function renderAdminDelete(){
   return ''
     + '<label>学年度を選択<select data-field="adminDeleteYear" data-rerender="true">'+options+'</select></label>'
     + '<p class="hint">'+esc(gakunendoLabel(y))+'の模試 '+count+'件と、その提出結果・途中保存データがすべて削除されます。</p>'
-    + '<button class="btn btn-danger" data-action="bulkDeleteYear">この学年度のデータを一括削除</button>';
+    + '<button class="btn btn-danger" data-action="bulkDeleteYear">この学年度の回答データを一括削除</button>';
 }
 
 // ---- render: exam editor ----
