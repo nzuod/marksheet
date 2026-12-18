@@ -103,8 +103,8 @@ function buildResultText(sub, exam, withPrompt){
   return L.join('\n');
 }
 
-function copyTextToClipboard(text, okMsg){
-  function done(){ state.exportShown = null; showToast(okMsg, 3500); }
+function copyTextToClipboard(text, okMsg, action){
+  function done(){ state.exportShown = null; state.copiedAction = action; state.copiedAt = Date.now(); showToast(okMsg, 3500); }
   function fallback(){
     var ok = false;
     try{
@@ -130,5 +130,6 @@ export function exportResult(withPrompt){
   if(!sub) return;
   var exam = getExams().filter(function(e){ return e.id===sub.examId; })[0];
   copyTextToClipboard(buildResultText(sub, exam, withPrompt),
-    withPrompt ? '分析依頼文つきでコピーしました。問題のPDFと一緒にAIのチャットへ貼り付けてください' : '結果をコピーしました');
+    withPrompt ? '分析依頼文つきでコピーしました。問題のPDFと一緒にAIのチャットへ貼り付けてください' : '結果をコピーしました',
+    withPrompt ? 'ai' : 'text');
 }

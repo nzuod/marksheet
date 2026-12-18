@@ -58,9 +58,42 @@ export function render(){
   var onAnswerScreen = !!(state.user && state.user.type==='student' && state.screen==='examAnswer');
   if(onAnswerScreen && state.examTimer && state.examTimer.running) ensureExamTimerTick(); else stopExamTimerTick();
 
+  animateScoreCount(navKey);
   var onTrendTab = !!(state.user && state.user.type==='student' && state.screen!=='examAnswer' && state.screen!=='examResult' && state.studentTab==='trend');
   if(onTrendTab) drawTrendChart();
   drawGroupChart(); // グループ詳細が表示されていないときは何もしない
+}
+
+// 結果画面のスコアを短くカウントアップする（新しい結果を開いたときだけ。トースト等の再描画では繰り返さない）
+var lastCountedNavKey = null;
+function animateScoreCount(navKey){
+  if(state.screen!=='examResult' || navKey===lastCountedNavKey) return;
+  lastCountedNavKey = navKey;
+  var el = document.querySelector('.score-count');
+  if(!el) return;
+  var total = Number(el.dataset.total);
+  if(!isFinite(total) || total<=0) return;
+  if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var decimals = (String(el.dataset.total).split('.')[1]||'').length;
+  var start = null, dur = 600;
+  function frame(ts){
+    if(!start) start = ts;
+    var t = Math.min(1, (ts-start)/dur);
+    var eased = 1-Math.pow(1-t, 3);
+    el.textContent = (total*eased).toFixed(decimals);
+    if(t<1) requestAnimationFrame(frame); else el.textContent = el.dataset.total;
+  }
+  el.textContent = (0).toFixed(decimals);
+  requestAnimationFrame(frame);
+}
+
+function shakeLoginInput(){
+  if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var input = document.querySelector('input[data-field="keyInput"]');
+  if(!input) return;
+  input.classList.remove('shake');
+  void input.offsetWidth;
+  input.classList.add('shake');
 }
 
 // ---- actions ----
@@ -118,13 +151,14 @@ function resetGroupFilter(){ state.filters.group = { text:'', tags:[], open:fals
 var handlers = {
   doLogin: function(){
     var key = (state.keyInput||'').trim();
-    if(!key){ setState({error:'ログインキーを入力してください'}); return; }
+    if(!key){ setState({error:'ログインキーを入力してください'}); shakeLoginInput(); return; }
     setState({error:null});
     // まず「共有の管理者キー」として試す（Firebase側で検証。合っていれば管理者としてサインインする）。
     // 一致しなければ、生徒キーの一覧と照合する。
     signInWithEmailAndPassword(auth, ADMIN_EMAIL, key).catch(function(){
       if(!VALID_STUDENT_KEYS.has(key)){
         setState({error:'ログインキーが正しくありません。伝えられたキーをそのまま、正確に入力してください。'});
+        shakeLoginInput();
         return;
       }
       var student = {type:'student', key:key};

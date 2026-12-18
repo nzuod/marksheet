@@ -661,6 +661,8 @@ export function renderExamResult(){
       + '</div><div class="q-result-list">'+rows+cgs+'</div></div>';
   }).join('');
   var cgHtml = cgLoose.length ? '<h2>条件付き配点</h2><div class="q-result-list">'+cgLoose.join('')+'</div>' : '';
+  var copiedAi = state.copiedAction==='ai' && Date.now()-(state.copiedAt||0)<3500;
+  var copiedText = state.copiedAction==='text' && Date.now()-(state.copiedAt||0)<3500;
   return ''
     + '<div class="topbar"><button class="btn-link" data-action="backFromResult">← 戻る</button><h1>結果</h1><div></div></div>'
     + '<div class="score-hero"><div class="score-num">'+sub.total+'<span class="score-max">/ '+sub.max+'点</span></div><div class="score-rate">正答率 '+rate+'%</div>'
@@ -669,8 +671,8 @@ export function renderExamResult(){
     + '</div>'
     + (exam && exam.explanationUrl ? '<a class="explanation-link" href="'+esc(exam.explanationUrl)+'" target="_blank" rel="noopener noreferrer">解説</a>' : '')
     + '<div class="export-box"><div class="export-title">結果を書き出す</div>'
-    + '<div class="export-btns"><button class="btn btn-primary" data-action="copyResultForAi">分析依頼文つきでコピー</button>'
-    + '<button class="btn btn-secondary" data-action="copyResultText">結果だけコピー</button></div>'
+    + '<div class="export-btns"><button class="btn btn-primary'+(copiedAi?' btn-done':'')+'" data-action="copyResultForAi">'+(copiedAi?'✓ コピーしました':'分析依頼文つきでコピー')+'</button>'
+    + '<button class="btn btn-secondary'+(copiedText?' btn-done':'')+'" data-action="copyResultText">'+(copiedText?'✓ コピーしました':'結果だけコピー')+'</button></div>'
     + (state.exportShown && state.exportShown.sid===sub.id ? '<textarea readonly rows="8">'+esc(state.exportShown.text)+'</textarea>' : '')
     + '</div>'
     + '<h2>大問別結果</h2><div class="result-table">'+sectionRows+'</div>'
