@@ -68,13 +68,16 @@ export function render(){
 // 結果画面のスコアを短くカウントアップする（新しい結果を開いたときだけ。トースト等の再描画では繰り返さない）
 var lastCountedNavKey = null;
 function animateScoreCount(navKey){
-  if(state.screen!=='examResult' || navKey===lastCountedNavKey) return;
+  if(state.screen!=='examResult'){ lastCountedNavKey = null; return; }
+  if(navKey===lastCountedNavKey) return;
   lastCountedNavKey = navKey;
   var el = document.querySelector('.score-count');
   if(!el) return;
   var total = Number(el.dataset.total);
   if(!isFinite(total) || total<=0) return;
   if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var rateEl = document.querySelector('.score-rate-count');
+  var rateTotal = rateEl ? Number(rateEl.dataset.total) : null;
   var decimals = (String(el.dataset.total).split('.')[1]||'').length;
   var start = null, dur = 600;
   function frame(ts){
@@ -82,7 +85,8 @@ function animateScoreCount(navKey){
     var t = Math.min(1, (ts-start)/dur);
     var eased = 1-Math.pow(1-t, 3);
     el.textContent = (total*eased).toFixed(decimals);
-    if(t<1) requestAnimationFrame(frame); else el.textContent = el.dataset.total;
+    if(rateEl && isFinite(rateTotal)) rateEl.textContent = (Math.round(rateTotal*eased*10)/10)+'%';
+    if(t<1) requestAnimationFrame(frame); else { el.textContent = el.dataset.total; if(rateEl) rateEl.textContent = rateEl.dataset.total+'%'; }
   }
   el.textContent = (0).toFixed(decimals);
   requestAnimationFrame(frame);

@@ -683,7 +683,7 @@ export function renderExamResult(){
   var copiedText = state.copiedAction==='text' && Date.now()-(state.copiedAt||0)<3500;
   return ''
     + '<div class="topbar"><button class="btn-link" data-action="backFromResult">← 戻る</button><h1>結果</h1><div></div></div>'
-    + '<div class="score-hero"><div class="score-num">'+sub.total+'<span class="score-max">/ '+sub.max+'点</span></div><div class="score-rate">正答率 '+rate+'%</div>'
+    + '<div class="score-hero"><div class="score-num"><span class="score-count" data-total="'+sub.total+'">'+sub.total+'</span><span class="score-max">/ '+sub.max+'点</span></div><div class="score-rate">正答率 <span class="score-rate-count" data-total="'+rate+'">'+rate+'%</span></div>'
     + (sub.elapsedMs!=null ? '<div class="score-rate">所要時間 '+formatDuration(sub.elapsedMs)+'</div>' : '')
     + (sub.autoSubmitted ? '<div class="score-rate">試験時間が終了したため自動で採点されました</div>' : '')
     + '</div>'
