@@ -59,6 +59,7 @@ export function render(){
   if(onAnswerScreen && state.examTimer && state.examTimer.running) ensureExamTimerTick(); else stopExamTimerTick();
 
   animateScoreCount(navKey);
+  animateCountUps();
   var onTrendTab = !!(state.user && state.user.type==='student' && state.screen!=='examAnswer' && state.screen!=='examResult' && state.studentTab==='trend');
   if(onTrendTab) drawTrendChart();
   drawGroupChart(); // グループ詳細が表示されていないときは何もしない
@@ -85,6 +86,29 @@ function animateScoreCount(navKey){
   }
   el.textContent = (0).toFixed(decimals);
   requestAnimationFrame(frame);
+}
+
+// ダッシュボードの数字（最高記録など）のカウントアップ。同じ値の再描画では繰り返さない
+var lastCountUpKey = null;
+function animateCountUps(){
+  var els = document.querySelectorAll('.count-up');
+  if(!els.length) return;
+  var key = Array.prototype.map.call(els, function(el){ return el.dataset.value; }).join(',');
+  if(key===lastCountUpKey) return;
+  lastCountUpKey = key;
+  if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  els.forEach(function(el){
+    var total = Number(el.dataset.value), suffix = el.dataset.suffix||'';
+    if(!isFinite(total) || total<=0) return;
+    var start = null;
+    function frame(ts){
+      if(!start) start = ts;
+      var t = Math.min(1, (ts-start)/600);
+      el.textContent = (Math.round(total*(1-Math.pow(1-t,3))*10)/10)+suffix;
+      if(t<1) requestAnimationFrame(frame); else el.textContent = total+suffix;
+    }
+    requestAnimationFrame(frame);
+  });
 }
 
 function shakeLoginInput(){

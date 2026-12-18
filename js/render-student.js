@@ -461,7 +461,24 @@ function visibleGoalLines(){
 }
 
 // 成績推移の折れ線グラフ（得点率・所要時間・大問別得点率）
+var lastTrendAnimKey = null;
 export function drawTrendChart(){
+  var canvas = document.getElementById('trendChart');
+  if(!canvas) return;
+  var animKey = state.trendMetric+'|'+(state.trendSubject||'')+'|'+trendFilteredSortedSubs().map(function(s){ return s.id; }).join(',');
+  var animate = animKey!==lastTrendAnimKey && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  lastTrendAnimKey = animKey;
+  if(!animate){ drawTrendChartFrame(1); return; }
+  var start = null;
+  function frame(ts){
+    if(!start) start = ts;
+    var t = Math.min(1, (ts-start)/700);
+    drawTrendChartFrame(1-Math.pow(1-t, 3));
+    if(t<1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+function drawTrendChartFrame(reveal){
   var canvas = document.getElementById('trendChart');
   if(!canvas) return;
   var legend = document.getElementById('trendLegend');
@@ -477,6 +494,7 @@ export function drawTrendChart(){
     if(note && total>list.length) note.textContent = '短すぎる記録 '+(total-list.length)+'件を除外';
   }
   var chart = createChart(canvas, list.length);
+  chart.setReveal(reveal);
   if(list.length===0){ chart.message('データがありません'); return; }
   var palette = ['#3B6EA5','#3F8F6B','#B94D3D','#9C6B1F','#35406B','#5B6178'];
 

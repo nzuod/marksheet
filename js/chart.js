@@ -37,6 +37,7 @@ export function createChart(canvas, count){
   var pad = {l:34, r:12, t:14, b:22};
   var plotW = W-pad.l-pad.r, plotH = H-pad.t-pad.b;
   var vmin = 0, vmax = 100;
+  var reveal = 1; // 線を左から描くアニメーション用（0〜1）
 
   function xAt(i){ return pad.l + (count<=1 ? plotW/2 : plotW*i/(count-1)); }
   function yAt(v){ return pad.t+plotH-((v-vmin)/(vmax-vmin))*plotH; }
@@ -58,8 +59,11 @@ export function createChart(canvas, count){
       ctx.fillText(yFmt(val), pad.l-6, y2);
     }
   }
+  function setReveal(p){ reveal = Math.max(0, Math.min(1, p)); }
   function drawLine(values, color){
     color = color || lineColor;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, pad.l + plotW*reveal + 4, H); ctx.clip();
     ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
     var started = false;
     values.forEach(function(v,i){
@@ -73,6 +77,7 @@ export function createChart(canvas, count){
       if(v==null) return;
       ctx.beginPath(); ctx.arc(xAt(i),yAt(v),2.5,0,Math.PI*2); ctx.fill();
     });
+    ctx.restore();
   }
   // 選択中の点を丸で囲む
   function drawMarker(i, v){
@@ -113,6 +118,6 @@ export function createChart(canvas, count){
     }
   }
 
-  return { xAt:xAt, message:message, setRange:setRange, drawAxes:drawAxes, drawLine:drawLine,
+  return { xAt:xAt, message:message, setRange:setRange, setReveal:setReveal, drawAxes:drawAxes, drawLine:drawLine,
     drawMarker:drawMarker, drawGoals:drawGoals, drawDates:drawDates };
 }
