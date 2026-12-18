@@ -361,3 +361,13 @@ label.check input{ width:auto; margin:0; }
   .tabs{ gap:2px; }
   .tab{ padding-left:0; padding-right:0; font-size:0.75rem; white-space:nowrap; }
 }
+
+/* マイクロインタラクション（小さく短く、繰り返さない） */
+@keyframes shake-x{ 0%,100%{transform:translateX(0)} 25%{transform:translateX(-5px)} 50%{transform:translateX(5px)} 75%{transform:translateX(-3px)} }
+input.shake{ animation:shake-x 0.3s ease; }
+.export-btns .btn{ transition:background-color 0.2s ease, color 0.2s ease; }
+.export-btns .btn-done{ background:var(--green, #2e7d32); color:#fff; border-color:transparent; }
+@media (prefers-reduced-motion: reduce){
+  input.shake{ animation:none; }
+  .export-btns .btn{ transition:none; }
+}
