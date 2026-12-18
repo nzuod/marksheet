@@ -79,11 +79,11 @@ function animateScoreCount(navKey){
   var rateEl = document.querySelector('.score-rate-count');
   var rateTotal = rateEl ? Number(rateEl.dataset.total) : null;
   var decimals = (String(el.dataset.total).split('.')[1]||'').length;
-  var start = null, dur = 600;
+  var start = null, dur = 900;
   function frame(ts){
     if(!start) start = ts;
     var t = Math.min(1, (ts-start)/dur);
-    var eased = 1-Math.pow(1-t, 3);
+    var eased = 1-Math.pow(1-t, 2);
     el.textContent = (total*eased).toFixed(decimals);
     if(rateEl && isFinite(rateTotal)) rateEl.textContent = (Math.round(rateTotal*eased*10)/10)+'%';
     if(t<1) requestAnimationFrame(frame); else { el.textContent = el.dataset.total; if(rateEl) rateEl.textContent = rateEl.dataset.total+'%'; }
