@@ -593,6 +593,7 @@ export function renderAnswerScreen(){
     + '</div>'
     + '<div class="exam-sub">'+esc(exam.subject)+' ・ '+esc(exam.year||'')+'</div>'
     + (exam.problemUrl ? '<a class="problem-link" href="'+esc(exam.problemUrl)+'" target="_blank" rel="noopener noreferrer">問題</a>' : '')
+    + (exam.audioUrl ? '<a class="problem-link" href="'+esc(exam.audioUrl)+'" target="_blank" rel="noopener noreferrer">音源</a>' : '')
     + sectionsHtml
     + '<div class="answer-footer">'
     + '<button class="btn btn-secondary btn-block" data-action="saveDraft">途中保存</button>'

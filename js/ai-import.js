@@ -250,7 +250,7 @@ export function buildImportCandidate(parsed, cur){
     name: (cur.name||'').trim(),
     subject: (SUBJECTS.indexOf(parsed.exam.subject)!==-1 ? parsed.exam.subject : (cur.subject||'').trim()),
     tags: curTags,
-    problemUrl: cur.problemUrl||'', explanationUrl: cur.explanationUrl||'',
+    problemUrl: cur.problemUrl||'', explanationUrl: cur.explanationUrl||'', audioUrl: cur.audioUrl||'',
     year: cur.year, status: cur.status||'draft',
     sections: parsed.exam.sections, groups: parsed.exam.groups, conditionalGroups: parsed.exam.conditionalGroups
   };

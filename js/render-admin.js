@@ -8,7 +8,7 @@ import { renderAdminUsage, usageEstimate } from "./usage.js";
 import { SUBJECTS, choiceLabel, esc, gakunendoLabel, gakunendoYear, parseMark, sheetFor, uid } from "./util.js";
 
 export function makeBlankExam(){
-  return { id:uid('exam'), name:'', subject:'', problemUrl:'', explanationUrl:'', year:gakunendoYear(new Date()), status:'draft', timeLimitMin:null, sections:[], groups:[], conditionalGroups:[], tags:[] };
+  return { id:uid('exam'), name:'', subject:'', problemUrl:'', explanationUrl:'', audioUrl:'', year:gakunendoYear(new Date()), status:'draft', timeLimitMin:null, sections:[], groups:[], conditionalGroups:[], tags:[] };
 }
 
 export function loadExamForEdit(exam){
@@ -45,6 +45,7 @@ export function loadExamForEdit(exam){
   if(clone.groups==null) clone.groups = [];
   if(clone.problemUrl==null) clone.problemUrl = '';
   if(clone.explanationUrl==null) clone.explanationUrl = '';
+  if(clone.audioUrl==null) clone.audioUrl = '';
   clone.tagsText = (clone.tags||[]).join('、');
   if(clone.timeLimitMin==null) clone.timeLimitMin = '';
   clone.wholeBulkText = '';
@@ -247,6 +248,7 @@ export function renderExamEdit(){
     + '<p class="hint">学年度: '+esc(gakunendoLabel(exam.year))+'</p>'
     + '<label>問題URL（任意）<input type="text" data-field="editingExam.problemUrl" value="'+esc(exam.problemUrl||'')+'" placeholder="例: https://example.com/mondai"></label>'
     + '<label>解説URL（任意）<input type="text" data-field="editingExam.explanationUrl" value="'+esc(exam.explanationUrl||'')+'" placeholder="例: https://example.com/kaisetsu"></label>'
+    + '<label>音源URL（任意）<input type="text" data-field="editingExam.audioUrl" value="'+esc(exam.audioUrl||'')+'" placeholder="例: https://example.com/listening.mp3"></label>'
     
     + renderJsonImportBox(exam)
     + '<div class="pts-box" id="pointsSummary">'+renderPointsSummaryHtml(exam)+'</div>'
@@ -422,6 +424,7 @@ export function buildFinalExam(src){
     tags: (src.tagsText||'').split(/[,、\s]+/).map(function(t){ return t.trim(); }).filter(function(t){ return t!==''; }),
     problemUrl: (src.problemUrl||'').trim(),
     explanationUrl: (src.explanationUrl||'').trim(),
+    audioUrl: (src.audioUrl||'').trim(),
     timeLimitMin: timeLimitMin,
     year: src.year,
     status: src.status||'draft',
