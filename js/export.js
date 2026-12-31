@@ -26,6 +26,10 @@ function buildResultText(sub, exam, withPrompt){
   L.push('得点: '+sub.total+' / '+sub.max+'点（'+rate+'%）');
   if(sub.elapsedMs!=null) L.push('所要時間: '+formatDuration(sub.elapsedMs)+(lim ? '（試験時間 '+Math.round(lim/60000)+'分）' : ''));
   if(sub.autoSubmitted) L.push('※試験時間が終了したため自動で採点されました');
+  var unsure = sub.unsure||[];
+  var unsureIds = {};
+  unsure.forEach(function(u){ unsureIds[u.id] = true; });
+  if(unsure.length) L.push('自信がなかった問題: '+unsureLabels(unsure, exam).join('、'));
   L.push('');
 
   L.push('## 大問別');
@@ -59,6 +63,7 @@ function buildResultText(sub, exam, withPrompt){
     });
     L.push('## 問題ごとの結果');
     L.push('（○=正解 ×=不正解 ―=未回答。正解は、不正解・未回答の問題だけ載せています）');
+    if(unsure.length) L.push('（［自信なし］は、解答中に「？」を付けた問題です）');
     (exam.sections||[]).forEach(function(sec, si){
       var lines = [];
       (sec.questions||[]).forEach(function(q){
@@ -73,6 +78,7 @@ function buildResultText(sub, exam, withPrompt){
         }
         if(r.groupId) line += ' ［完全解答 '+r.groupId+': '+r.groupEarned+'/'+r.groupPoints+'点］';
         else line += ' ('+r.earned+'/'+r.points+'点)'+(q.type==='multi' ? ' ［複数回答・順不同］' : '');
+        if(unsureIds[q.id]) line += ' ［自信なし］';
         lines.push(line);
       });
       (cgBySec[sec.id]||[]).forEach(function(x){ lines.push(x); });
@@ -95,12 +101,28 @@ function buildResultText(sub, exam, withPrompt){
     L.push('---');
     L.push('## 分析のお願い');
     L.push('上の採点結果と、添付した問題PDFを照らし合わせて、次の点を分析してください。');
+    if(unsure.length) L.push('※「自信がなかった問題」は、正解していても復習の対象に含めてください。');
     L.push('1. 間違えた問題・未回答の問題ごとに、つまずいた原因として考えられるもの（知識不足・読み違い・計算ミス・時間不足など）');
     L.push('2. 大問ごとの得意・不得意の傾向と、時間配分に問題がなかったか');
     L.push('3. 優先して復習すべき分野と、次回までの具体的な勉強方法');
     L.push('※ 問題番号（問n）は模試に登録された番号です。PDFの番号と合わないところがあれば教えてください。');
   }
   return L.join('\n');
+}
+
+// 「問3」の形にする。大問ごとに番号が振り直される模試では、区別できるように大問名も付ける
+function unsureLabels(unsure, exam){
+  var seen = {}, repeated = false, titleById = {};
+  ((exam && exam.sections)||[]).forEach(function(sec, si){
+    (sec.questions||[]).forEach(function(q){
+      titleById[q.id] = (sec.title||'').trim() || ('第'+(si+1)+'問');
+      var no = String(q.no==null ? '' : q.no).trim();
+      if(no){ if(seen[no]) repeated = true; seen[no] = true; }
+    });
+  });
+  return unsure.map(function(u){
+    return (repeated && titleById[u.id] ? titleById[u.id]+' ' : '')+'問'+u.no;
+  });
 }
 
 function copyTextToClipboard(text, okMsg, action){

@@ -1,5 +1,6 @@
 import { createChart, rateAxis } from "./chart.js";
 import { helpButton } from "./help.js";
+import { getMarks, isHintSeen, shownQuestionNo } from "./marks.js";
 import { orderedSectionAgg } from "./points.js";
 import { LIST_PAGE_SIZE, matchesFilter, matchesFilterWith, myAllSubs, renderFilterBar, renderListPager, renderSortSelect, sortExams, state, subSubject, trendFilteredSortedSubs } from "./state.js";
 import { renderGroupTab } from "./render-group.js";
@@ -558,6 +559,7 @@ export function renderAnswerScreen(){
   var lapsById = {};
   (timer.laps||[]).forEach(function(l){ lapsById[l.sectionId] = l; });
   var globalNo = 0;
+  var marks = getMarks(state.user.key, exam.id);
   var sectionsHtml = (exam.sections||[]).map(function(sec, si){
     var qsHtml = (sec.questions||[]).map(function(q){
       globalNo++;
@@ -567,11 +569,17 @@ export function renderAnswerScreen(){
       for(var i=0;i<n;i++){
         var val = sheet[i];
         var selected = answers[q.id]===val;
-        bubbles += '<button type="button" class="bubble '+(selected?'selected':'')+'" data-action="pickAnswer" data-qid="'+q.id+'" data-num="'+val+'">'+choiceLabel(val)+'</button>';
+        var struck = (marks.strike[q.id]||[]).indexOf(val)!==-1;
+        bubbles += '<button type="button" class="bubble '+(selected?'selected':'')+(struck?' struck':'')+'" data-action="pickAnswer" data-qid="'+q.id+'" data-num="'+val+'">'+choiceLabel(val)+'</button>';
       }
       // 表示する番号は、模試に登録した問題番号(no)を優先する（欠番があっても解答欄の番号とずれない）。空のときだけ通し番号
-      var shownNo = (q.no!=null && String(q.no).trim()!=='') ? String(q.no).trim() : String(globalNo);
-      return '<div class="q-row"><div class="q-no">'+esc(shownNo)+'</div><div class="bubbles'+(n>10?' dense':'')+'">'+bubbles+'</div></div>';
+      var shownNo = shownQuestionNo(q, globalNo);
+      var star = !!marks.star[q.id], ask = !!marks.ask[q.id];
+      var flags = '<div class="q-flags">'
+        + '<button type="button" class="q-flag star'+(star?' on':'')+'" data-action="toggleStar" data-qid="'+q.id+'" aria-pressed="'+star+'" aria-label="問'+esc(shownNo)+'：戻って解きたい">'+(star?'★':'☆')+'</button>'
+        + '<button type="button" class="q-flag ask'+(ask?' on':'')+'" data-action="toggleAsk" data-qid="'+q.id+'" aria-pressed="'+ask+'" aria-label="問'+esc(shownNo)+'：分からない">？</button>'
+        + '</div>';
+      return '<div class="q-row"><div class="q-no">'+esc(shownNo)+'</div><div class="bubbles'+(n>10?' dense':'')+'">'+bubbles+'</div>'+flags+'</div>';
     }).join('');
     // 大問名は結果画面でのみ表示し、解答画面には出さない。区切りとラップ記録ボタンだけ挟む。
     var divider = si>0 ? '<div class="section-divider"></div>' : '';
@@ -596,6 +604,7 @@ export function renderAnswerScreen(){
     + (exam.audioUrl ? '<a class="problem-link" href="'+esc(exam.audioUrl)+'" target="_blank" rel="noopener noreferrer">音源</a>' : '')
     + sectionsHtml
     + '<div class="answer-footer">'
+    + (isHintSeen() ? '' : '<div class="mark-hint"><span>長押し（右クリック）で選択肢に斜線、☆は戻りたい問題、？は分からない問題</span><button type="button" class="mark-hint-close" data-action="closeMarkHint" aria-label="ヒントを閉じる">×</button></div>')
     + '<button class="btn btn-secondary btn-block" data-action="saveDraft">途中保存</button>'
     + '<button class="btn btn-primary btn-block" data-action="confirmSubmit">採点する</button>'
     + '</div>';
@@ -638,6 +647,8 @@ export function renderExamResult(){
   if(secSumMax!==sub.max || secSumEarned!==sub.total){
     sectionRows += '<div class="result-row"><span>（大問に含まれない配点）</span><span>'+(sub.total-secSumEarned)+' / '+(sub.max-secSumMax)+'点</span></div>';
   }
+  var unsureIds = {};
+  (sub.unsure||[]).forEach(function(u){ unsureIds[u.id] = true; });
   function qRowHtml(exam, q){
     var r = sub.perQuestion[q.id];
     if(!r) return '';
@@ -646,7 +657,7 @@ export function renderExamResult(){
     var yourAns = yourAnsRaw!=null ? choiceLabel(yourAnsRaw) : '未回答';
     var correctLabel = r.correct===false ? correctAnswerLabel(exam, q) : null;
     var correctAnsHtml = correctLabel!=null ? '<span class="ans">正解: '+esc(correctLabel)+'</span>' : '';
-    return '<div class="q-result-row"><span class="qn">'+esc(q.no)+'</span>'+status+'<span class="ya">あなたの解答: '+esc(String(yourAns))+'</span>'+correctAnsHtml+'</div>';
+    return '<div class="q-result-row"><span class="qn">'+esc(q.no)+'</span>'+status+(unsureIds[q.id] ? '<span class="q-unsure" title="分からないと付けた問題">？</span>' : '')+'<span class="ya">あなたの解答: '+esc(String(yourAns))+'</span>'+correctAnsHtml+'</div>';
   }
   function cgRowHtml(c){
     var st = c.correct===true ? '<span class="mark ok">○</span>' : c.correct===false ? '<span class="mark ng">×</span>' : '<span class="mark unknown">―</span>';

@@ -183,11 +183,25 @@ export function saveSubs(list){
     var str = stableJson(x);
     if(synced.subs[x.id]===str) return;
     synced.subs[x.id] = str;
-    setDoc(doc(db,'submissions',x.id), x).catch(function(err){ delete synced.subs[x.id]; console.error(err); showToast('提出結果の保存に失敗しました'); });
+    writeSub(x).catch(function(err){ delete synced.subs[x.id]; console.error(err); showToast('提出結果の保存に失敗しました'); });
   });
   prevIds.filter(function(id){ return nextIds.indexOf(id)===-1; }).forEach(function(id){
     delete synced.subs[id];
     deleteDoc(doc(db,'submissions',id)).catch(function(err){ console.error(err); });
+  });
+}
+
+// ？の印(unsure)が付いた提出がセキュリティルールで弾かれた場合は、unsure を外して保存し直す（提出の保存を優先する）
+function writeSub(x){
+  var ref = doc(db,'submissions',x.id);
+  return setDoc(ref, x).catch(function(err){
+    if(!x.unsure || !err || err.code!=='permission-denied') throw err;
+    var plain = Object.assign({}, x);
+    delete plain.unsure;
+    return setDoc(ref, plain).then(function(){
+      console.warn('unsure を外して保存しました', err);
+      showToast('結果は保存しました（？の印は保存できませんでした）', 4000);
+    });
   });
 }
 

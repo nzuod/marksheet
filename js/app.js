@@ -3,6 +3,7 @@ import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, sign
 import { auth } from "./firebase.js";
 import { buildAiPrompt, buildImportCandidate, extractJsonText, jsonToExam } from "./ai-import.js";
 import { exportResult } from "./export.js";
+import { clearMarks, dropStaleMarks, getMarks, initLongPress, setHintSeen, toggleFlag, toggleStrike, unsureList } from "./marks.js";
 import { allQuestionsOf, computePointsSummary, updatePointsSummary } from "./points.js";
 import { buildFinalExam, hasUnsavedEdits, makeBlankExam, openFold, parseBulkRows, parseWholeBulkRows, renderAdminHome, renderAdminListBody, renderExamEdit, startEditing, toggleFold, updateFoldLabels } from "./render-admin.js";
 import { dashFilterIsEmpty, drawTrendChart, heatFilterIsEmpty, refreshDashControls, refreshHeatControls, renderAnswerScreen, renderExamListBody, renderExamResult, renderKeyRecover, renderLogin, renderPastListBody, renderStudentHome } from "./render-student.js";
@@ -140,7 +141,11 @@ export function doSubmitAnswer(auto){
     elapsedMs: elapsedMs, laps: laps
   };
   if(auto===true) sub.autoSubmitted = true;
+  // ？は提出データに残す。斜線と☆は残さず、端末の印は提出で消す
+  var unsure = unsureList(exam, getMarks(state.user.key, exam.id));
+  if(unsure.length) sub.unsure = unsure;
   var subs = getSubs(); subs.push(sub); saveSubs(subs);
+  clearMarks(state.user.key, exam.id);
   var drafts = getDrafts(); delete drafts[state.user.key+'__'+exam.id]; saveDrafts(drafts);
   stopExamTimerTick();
   state.examTimer = null; state.examTimerExamId = null;
@@ -245,6 +250,7 @@ var handlers = {
     var exam = getExams().filter(function(e){ return e.id===eid; })[0];
     if(!exam) return;
     var saved = getDrafts()[state.user.key+'__'+eid];
+    dropStaleMarks(state.user.key, eid, getSubs());
     var answers = {};
     allQuestionsOf(exam).forEach(function(q){ answers[q.id] = (saved && saved[q.id]!=null) ? saved[q.id] : null; });
     // 同じ模試に戻ってきた場合はこれまでの経過時間・ラップを引き継いで再開し、
@@ -295,6 +301,9 @@ var handlers = {
     if(state.currentAnswers[qid]===num){ state.currentAnswers[qid]=null; } else { state.currentAnswers[qid]=num; }
     render();
   },
+  toggleStar: function(el){ toggleFlag(state.user.key, state.currentExamId, 'star', el.dataset.qid); render(); },
+  toggleAsk: function(el){ toggleFlag(state.user.key, state.currentExamId, 'ask', el.dataset.qid); render(); },
+  closeMarkHint: function(){ setHintSeen(); render(); },
   saveDraft: function(){
     var drafts = getDrafts();
     drafts[state.user.key+'__'+state.currentExamId] = state.currentAnswers;
@@ -693,6 +702,7 @@ var handlers = {
     var eid = el.dataset.eid;
     openConfirm({ message:'途中保存を削除しますか？この操作は取り消せません。', danger:true, confirmLabel:'削除する', onConfirm:function(){
       var drafts = getDrafts(); delete drafts[state.user.key+'__'+eid]; saveDrafts(drafts);
+      clearMarks(state.user.key, eid);
       render();
     }});
   },
@@ -722,6 +732,14 @@ appEl.addEventListener('click', function(e){
   if(!el) return;
   var fn = handlers[el.dataset.action];
   if(fn) fn(el, e);
+});
+
+// 選択肢の長押し・右クリックで斜線。画面全体は描き直さず、その選択肢の見た目だけを変える
+initLongPress(appEl, function(qid, value){
+  if(!state.user || state.user.type!=='student' || state.screen!=='examAnswer') return;
+  var on = toggleStrike(state.user.key, state.currentExamId, qid, value);
+  var el = appEl.querySelector('.bubble[data-qid="'+qid+'"][data-num="'+value+'"]');
+  if(el) el.classList.toggle('struck', on);
 });
 
 function onFieldChange(e){
