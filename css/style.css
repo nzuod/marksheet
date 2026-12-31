@@ -379,3 +379,17 @@ input.shake{ animation:shake-x 0.3s ease; }
 @media (prefers-reduced-motion: reduce){
   .avg-bar > span, .heat-cell{ animation:none; }
 }
+
+/* ---- 解答画面の印：斜線・☆・？ ---- */
+.bubble{ position:relative; touch-action:manipulation; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+/* 円から少しはみ出す対角線。縁取りで、塗ったマークの上でも見分ける */
+.bubble.struck::after{ content:""; position:absolute; left:50%; top:50%; width:126%; height:1.5px; background:var(--ink); box-shadow:0 0 0 1px var(--surface-2); transform:translate(-50%,-50%) rotate(-45deg); pointer-events:none; }
+.q-row .bubbles{ min-width:0; }
+.q-flags{ display:flex; flex-direction:column; flex-shrink:0; margin-left:auto; }
+.q-flag{ width:28px; height:26px; padding:0; border:0; border-radius:8px; background:none; color:var(--ink-soft); font:inherit; font-size:0.95rem; font-weight:700; line-height:1; cursor:pointer; touch-action:manipulation; }
+.q-flag.star.on{ color:var(--warn); background:var(--warn-soft); }
+.q-flag.ask.on{ color:var(--blue); background:var(--blue-soft); }
+.mark-hint{ display:flex; align-items:center; gap:8px; padding:8px 8px 8px 12px; border-radius:var(--radius-m); background:var(--blue-soft); color:var(--ink); font-size:0.8rem; line-height:1.5; }
+.mark-hint span{ flex:1; }
+.mark-hint-close{ flex-shrink:0; width:32px; height:32px; border:0; background:none; color:var(--ink); font-size:1.2rem; cursor:pointer; }
+.q-unsure{ flex-shrink:0; padding:0 4px; border-radius:6px; background:var(--blue-soft); color:var(--blue); font-weight:700; }
